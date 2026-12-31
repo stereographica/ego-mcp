@@ -239,11 +239,12 @@ def test_load_snapshot_requests_embeddings_only_when_asked(
     install_chromadb(collection)
 
     load_snapshot(tmp_path, with_embeddings=False, now=NOW)
-    assert collection.get_calls[0][2] == ("documents", "metadatas")
-
-    collection.get_calls.clear()
     load_snapshot(tmp_path, with_embeddings=True, now=NOW)
-    assert collection.get_calls[0][2] == ("documents", "metadatas", "embeddings")
+
+    assert [include for _, _, include in collection.get_calls] == [
+        ("documents", "metadatas"),
+        ("documents", "metadatas", "embeddings"),
+    ]
 
 
 # --- embeddings -------------------------------------------------------------

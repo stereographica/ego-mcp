@@ -6,6 +6,7 @@ import json
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -863,7 +864,9 @@ class TestPersonBackfill:
 
             # Create an episode in ego_episodes collection with memory_ids
             client = store.get_client()
-            ep_col = client.get_or_create_collection(name="ego_episodes")
+            ep_col = client.get_or_create_collection(
+                name="ego_episodes", embedding_function=cast(Any, fn)
+            )
             ep_id = "ep_backfill_test"
             ep_col.add(
                 documents=["Episode about Alice"],
@@ -925,7 +928,9 @@ class TestPersonBackfill:
 
             # Create an episode in ego_episodes collection
             client = store.get_client()
-            ep_col = client.get_or_create_collection(name="ego_episodes")
+            ep_col = client.get_or_create_collection(
+                name="ego_episodes", embedding_function=cast(Any, fn)
+            )
             ep_id = "ep_skip_test"
             ep_col.add(
                 documents=["Episode about Bob"],
@@ -998,7 +1003,9 @@ class TestPersonBackfill:
 
             # Create an episode in ego_episodes collection with all 55 memory_ids
             client = store.get_client()
-            ep_col = client.get_or_create_collection(name="ego_episodes")
+            ep_col = client.get_or_create_collection(
+                name="ego_episodes", embedding_function=cast(Any, fn)
+            )
             ep_id = "ep_batch_test"
             ep_col.add(
                 documents=["Episode with 55 memories"],

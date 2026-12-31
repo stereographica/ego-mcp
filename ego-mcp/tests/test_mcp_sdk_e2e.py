@@ -67,7 +67,7 @@ def _extract_texts(result: object) -> list[str]:
 @pytest.mark.anyio
 async def test_sdk_initialize_exposes_server_info(tmp_path: Path) -> None:
     async with _open_session(tmp_path) as (_session, init):
-        assert init.serverInfo.name == "ego-mcp"
+        assert init.server_info.name == "ego-mcp"
 
 
 @pytest.mark.anyio
@@ -109,16 +109,28 @@ async def test_sdk_returns_tool_error_for_invalid_desire_catalog(tmp_path: Path)
 
     async with _open_session(tmp_path) as (session, _init):
         result = await session.call_tool("wake_up", {})
-        assert result.isError is True
+        assert result.is_error is True
         assert "Invalid desire catalog" in _extract_texts(result)[0]
 
 
 @pytest.mark.anyio
 async def test_sdk_rejects_remember_without_emotion(tmp_path: Path) -> None:
-    # The SDK validates arguments against `inputSchema` before dispatch,
+    # The server validates arguments against `input_schema` before dispatch,
     # so `emotion` being in `required` is what the client actually sees.
     async with _open_session(tmp_path) as (session, _init):
         result = await session.call_tool("remember", {"content": "an unnamed feeling"})
 
-        assert result.isError is True
+        assert result.is_error is True
         assert "emotion" in _extract_texts(result)[0]
+
+
+@pytest.mark.anyio
+async def test_sdk_rejects_argument_of_the_wrong_type(tmp_path: Path) -> None:
+    # The low-level SDK server does not check arguments, so ego-mcp has to.
+    async with _open_session(tmp_path) as (session, _init):
+        result = await session.call_tool("recall", {"context": "x", "n_results": "many"})
+
+        assert result.is_error is True
+        text = _extract_texts(result)[0]
+        assert text.startswith("Input validation error:")
+        assert "'many'" in text

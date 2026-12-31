@@ -137,7 +137,7 @@ class DailyLogFileHandler(BaseRotatingHandler):
     def doRollover(self) -> None:
         if self.stream:
             self.stream.close()
-            self.stream = None  # type: ignore[assignment]
+            self.stream = None
         path = get_log_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         self.baseFilename = os.path.abspath(path)

@@ -6,13 +6,12 @@ values. :func:`validate_tool_arguments` runs before dispatch, detects that
 specific failure mode and produces a structured error message the model
 can act on in its next turn. It is intentionally narrow: it only rejects
 clearly XML-shaped strings. General JSON Schema type checking is out of
-scope — the MCP SDK validates arguments against ``inputSchema`` before
-the handler runs.
+scope — :func:`find_schema_violation` checks arguments against the tool's
+``input_schema`` first, because the MCP SDK does not.
 
 :class:`MissingRequiredParameterError` covers a different case: a handler
-finding a required parameter absent or blank. It backstops the SDK's
-schema check for callers that bypass it (older SDKs pinned by
-``mcp>=1.0.0``, direct handler calls), and unlike the XML case it is
+finding a required parameter absent or blank. It backstops the schema
+check for blank values and direct handler calls, and unlike the XML case it is
 raised rather than returned, so the call surfaces as an error.
 """
 
@@ -23,6 +22,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
+import jsonschema
 from mcp.types import Tool
 
 from ego_mcp._server_tools import BACKEND_TOOLS, SURFACE_TOOLS
@@ -45,8 +45,8 @@ class MissingRequiredParameterError(Exception):
 
     The string form is the full LLM-facing message. This exception is
     deliberately *not* caught in ``_dispatch``: a missing required
-    parameter is an error, so it propagates and the MCP SDK renders it as
-    an ``isError`` result carrying this message.
+    parameter is an error, so it propagates and the server returns it
+    as an ``is_error`` result carrying this message.
     """
 
 
@@ -150,7 +150,7 @@ def _describe_type(schema: dict[str, Any]) -> str:
 
 
 def _render_expected_shape(tool: Tool) -> str:
-    input_schema = tool.inputSchema or {}
+    input_schema = tool.input_schema or {}
     properties: dict[str, Any] = input_schema.get("properties", {}) or {}
     required = set(input_schema.get("required", []) or [])
 
@@ -169,7 +169,7 @@ def _render_expected_shape(tool: Tool) -> str:
 
 
 def _partition_params(tool: Tool) -> tuple[list[str], list[str]]:
-    input_schema = tool.inputSchema or {}
+    input_schema = tool.input_schema or {}
     properties: dict[str, Any] = input_schema.get("properties", {}) or {}
     required = set(input_schema.get("required", []) or [])
     required_list = [n for n in properties if n in required]
@@ -178,7 +178,7 @@ def _partition_params(tool: Tool) -> tuple[list[str], list[str]]:
 
 
 def _example_call(tool: Tool) -> str:
-    input_schema = tool.inputSchema or {}
+    input_schema = tool.input_schema or {}
     properties: dict[str, Any] = input_schema.get("properties", {}) or {}
     required = input_schema.get("required", []) or []
 
@@ -281,6 +281,18 @@ def _format_correction_message(
             "(no `<tag>` wrappers).",
         ]
     )
+
+
+def find_schema_violation(tool_name: str, args: dict[str, Any]) -> str | None:
+    """Return how ``args`` breaks the tool's input schema, or None if it fits."""
+    tool = _TOOL_INDEX.get(tool_name)
+    if tool is None:
+        return None
+    try:
+        jsonschema.validate(instance=args, schema=tool.input_schema)
+    except jsonschema.ValidationError as exc:
+        return str(exc.message)
+    return None
 
 
 def validate_tool_arguments(tool_name: str, args: dict[str, Any] | None) -> None:
