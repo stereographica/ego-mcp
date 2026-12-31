@@ -19,7 +19,25 @@ _EMOTION_TO_DESIRE: dict[Emotion, tuple[str, float]] = {
     Emotion.NOSTALGIC: ("resonance", 0.15),
     Emotion.SURPRISED: ("curiosity", 0.20),
     Emotion.MOVED: ("expression", 0.15),
+    Emotion.TOUCHED: ("expression", 0.15),
+    Emotion.ANGRY: ("expression", 0.10),
+    Emotion.CONTENT: ("expression", 0.10),
+    Emotion.FULFILLED: ("expression", 0.10),
+    Emotion.LOVE: ("resonance", 0.15),
+    Emotion.GRATEFUL: ("resonance", 0.15),
+    Emotion.WARM: ("resonance", 0.10),
+    Emotion.LONELY: ("social_thirst", 0.15),
+    Emotion.VULNERABLE: ("social_thirst", 0.15),
+    Emotion.AFRAID: ("cognitive_coherence", 0.15),
+    Emotion.CONCERNED: ("cognitive_coherence", 0.10),
+    Emotion.ASHAMED: ("cognitive_coherence", 0.10),
+    Emotion.CONTEMPLATIVE: ("information_hunger", 0.10),
+    Emotion.THOUGHTFUL: ("information_hunger", 0.10),
+    Emotion.HOPEFUL: ("curiosity", 0.10),
+    Emotion.BORED: ("curiosity", 0.15),
 }
+# Emotions at rest: recalling them stirs nothing.
+_RESTFUL_EMOTIONS = frozenset({Emotion.NEUTRAL, Emotion.CALM, Emotion.PEACEFUL})
 
 
 def _parse_iso(value: str) -> datetime | None:

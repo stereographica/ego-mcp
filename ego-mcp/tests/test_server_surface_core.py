@@ -262,7 +262,7 @@ class TestHandleConsiderThem:
 
         assert "last shared moment about two weeks ago" in result
         assert (
-            "It's been about about two weeks since you last shared something "
+            "It's been about two weeks since you last shared something "
             "with TestUser."
             in result
         )
@@ -355,6 +355,9 @@ class TestHandleIntrospect:
         mem.list_recent = AsyncMock(return_value=[])
 
         class FakeDesire:
+            def emergent_directions(self) -> dict[str, str]:
+                return {}
+
             @property
             def ema_levels(self) -> dict[str, float]:
                 return {}
@@ -379,6 +382,9 @@ class TestHandleIntrospect:
         mem.list_recent = AsyncMock(return_value=[])
 
         class FakeDesire:
+            def emergent_directions(self) -> dict[str, str]:
+                return {}
+
             @property
             def ema_levels(self) -> dict[str, float]:
                 return {"curiosity": 0.5, "expression": 0.5}
@@ -403,6 +409,9 @@ class TestHandleIntrospect:
         mem.list_recent = AsyncMock(return_value=[])
 
         class FakeDesire:
+            def emergent_directions(self) -> dict[str, str]:
+                return {}
+
             @property
             def ema_levels(self) -> dict[str, float]:
                 return {}
@@ -433,6 +442,9 @@ class TestHandleIntrospect:
         mem.list_recent = AsyncMock(return_value=[])
 
         class FakeDesire:
+            def emergent_directions(self) -> dict[str, str]:
+                return {}
+
             @property
             def ema_levels(self) -> dict[str, float]:
                 return {}
@@ -611,7 +623,7 @@ class TestHandleWakeUpReunion:
 
         assert (
             "Reunited with Alice recently — the first shared moment in "
-            "about about three weeks."
+            "about three weeks."
             in first
         )
         assert "Reunited with Alice recently" not in second
@@ -818,6 +830,9 @@ class TestActivePersonsTelemetry:
         )
 
         class FakeDesire:
+            def emergent_directions(self) -> dict[str, str]:
+                return {}
+
             @property
             def ema_levels(self) -> dict[str, float]:
                 return {}

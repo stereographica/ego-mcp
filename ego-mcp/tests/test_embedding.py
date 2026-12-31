@@ -48,6 +48,26 @@ class TestGeminiEmbeddingProvider:
 
     @respx.mock
     @pytest.mark.asyncio
+    async def test_api_key_stays_out_of_url_logs_and_errors(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        route = respx.post(
+            url__startswith="https://generativelanguage.googleapis.com/"
+        ).respond(status_code=403)
+        provider = GeminiEmbeddingProvider(api_key="gemini-secret-key")
+
+        with caplog.at_level(1):
+            with pytest.raises(httpx.HTTPStatusError) as excinfo:
+                await provider.embed(["hello"])
+
+        request = route.calls.last.request
+        assert request.headers["x-goog-api-key"] == "gemini-secret-key"
+        assert "HTTP Request" in caplog.text
+        for exposed in (str(request.url), caplog.text, str(excinfo.value)):
+            assert "gemini-secret-key" not in exposed
+
+    @respx.mock
+    @pytest.mark.asyncio
     async def test_single_text(self) -> None:
         route = respx.post(
             url__startswith="https://generativelanguage.googleapis.com/"
@@ -254,3 +274,61 @@ class TestFactory:
         config = EgoConfig.from_env()
         provider = create_embedding_provider(config)
         assert isinstance(provider, OpenAIEmbeddingProvider)
+
+
+class TestRetry:
+    URL = "https://api.openai.com/v1/embeddings"
+    OK = httpx.Response(200, json={"data": [{"index": 0, "embedding": [0.9]}]})
+
+    @pytest.fixture(autouse=True)
+    def sleeps(self, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+        calls: list[float] = []
+
+        async def record(delay: float) -> None:
+            calls.append(delay)
+
+        monkeypatch.setattr("ego_mcp.embedding.asyncio.sleep", record)
+        return calls
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            httpx.Response(500),
+            httpx.Response(503),
+            httpx.ConnectError("refused"),
+            httpx.ReadTimeout("slow"),
+        ],
+    )
+    async def test_transient_failures_are_retried(
+        self, failure: httpx.Response | Exception, sleeps: list[float]
+    ) -> None:
+        respx.post(self.URL).side_effect = [failure, failure, self.OK]
+        assert await OpenAIEmbeddingProvider("k").embed(["x"]) == [[0.9]]
+        assert sleeps == [1.0, 2.0]
+
+    @respx.mock
+    async def test_permanent_failures_are_not(self, sleeps: list[float]) -> None:
+        route = respx.post(self.URL).respond(401)
+        with pytest.raises(httpx.HTTPStatusError):
+            await OpenAIEmbeddingProvider("k").embed(["x"])
+        assert route.call_count == 1
+        assert sleeps == []
+
+    @respx.mock
+    async def test_gives_up_with_the_last_error(self) -> None:
+        route = respx.post(self.URL).respond(503)
+        with pytest.raises(httpx.HTTPStatusError):
+            await OpenAIEmbeddingProvider("k").embed(["x"])
+        assert route.call_count == 4
+
+    @respx.mock
+    async def test_hanging_requests_are_not_stacked(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("ego_mcp.embedding._RETRY_BUDGET", -1.0)
+        route = respx.post(self.URL)
+        route.side_effect = httpx.ReadTimeout("slow")
+        with pytest.raises(httpx.ReadTimeout):
+            await OpenAIEmbeddingProvider("k").embed(["x"])
+        assert route.call_count == 1

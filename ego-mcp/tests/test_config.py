@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from ego_mcp.config import EgoConfig
+from ego_mcp.derived.config import DerivedConfig
 
 
 @pytest.fixture(autouse=True)
@@ -165,3 +166,48 @@ class TestLexicalSearchToggle:
         config = EgoConfig.from_env()
 
         assert config.lexical_search_enabled is True
+
+
+BLANKABLE = [
+    "EGO_MCP_EMBEDDING_PROVIDER",
+    "EGO_MCP_EMBEDDING_MODEL",
+    "EGO_MCP_DATA_DIR",
+    "EGO_MCP_COMPANION_NAME",
+    "EGO_MCP_WORKSPACE_DIR",
+    "EGO_MCP_TIMEZONE",
+]
+
+
+def test_blank_values_count_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    for name in BLANKABLE:
+        monkeypatch.delenv(name, raising=False)
+    defaults = EgoConfig.from_env()
+    derived_defaults = DerivedConfig.from_env()
+    for name in BLANKABLE:
+        monkeypatch.setenv(name, " ")
+    assert EgoConfig.from_env() == defaults
+    assert DerivedConfig.from_env() == derived_defaults
+
+
+def test_home_directory_is_expanded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("EGO_MCP_DATA_DIR", "~/data")
+    monkeypatch.setenv("EGO_MCP_WORKSPACE_DIR", "~/workspace")
+    config = EgoConfig.from_env()
+    assert config.data_dir == DerivedConfig.from_env().data_dir == tmp_path / "data"
+    assert config.workspace_dir == tmp_path / "workspace"
+
+
+@pytest.mark.parametrize("name", ["Nowhere/City", "../etc", "/etc/passwd", "America"])
+def test_invalid_timezone_names_the_variable(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setenv("EGO_MCP_TIMEZONE", name)
+    for load in (EgoConfig.from_env, DerivedConfig.from_env):
+        with pytest.raises(ValueError, match="EGO_MCP_TIMEZONE"):
+            load()

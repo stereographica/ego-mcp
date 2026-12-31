@@ -18,7 +18,7 @@ def _load_relationship_payload(data_dir: Path) -> dict[str, dict[str, object]]:
         return {}
     try:
         payload = json.loads(relationship_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except (OSError, ValueError):
         return {}
     if not isinstance(payload, dict):
         return {}

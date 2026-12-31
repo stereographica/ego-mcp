@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import random
+import sys
 from datetime import datetime, timedelta
 from inspect import isawaitable
 from typing import Any, Awaitable, Callable
 
 from ego_mcp import timezone_utils
+from ego_mcp._log_privacy import mark_private_text
 from ego_mcp._server_emotion_formatting import (
     _format_recent_emotion_layer,
     _truncate_for_quote,
@@ -168,8 +170,9 @@ async def _handle_attune(
         person = resolved
 
     # 1. Emotional texture from recent memories
-    recent_all = await memory.list_recent(n=30)
-    emotional_texture = _format_recent_emotion_layer(recent_all, now=now)
+    history = await memory.list_recent(n=sys.maxsize)
+    recent_all = history[:30]
+    emotional_texture = _format_recent_emotion_layer(history, now=now)
 
     # 2. Desire currents (3-direction with EMA)
     expired_emergent = desire.expire_emergent_desires()
@@ -255,7 +258,7 @@ async def _handle_attune(
             elapsed_words = approx_duration_words(elapsed_days)
             absence_line = (
                 f"It's been quieter than usual with {name} — "
-                f"about {elapsed_words}."
+                f"{elapsed_words}."
             )
             if band == "long" and "social_thirst" in levels:
                 levels["social_thirst"] = round(
@@ -351,6 +354,11 @@ async def _handle_attune(
 
     if interests:
         interest_items = [item["topic"] for item in interests[:3]]
+        public_tags = {t.strip() for m in recent_all if not m.is_private for t in m.tags}
+        private_tags = {t.strip() for m in recent_all if m.is_private for t in m.tags}
+        for topic in interest_items:
+            if topic in private_tags - public_tags:
+                mark_private_text(topic)
         sections.append("Current interests: " + ", ".join(interest_items))
 
     if body_text:
@@ -410,7 +418,7 @@ async def _handle_attune(
 
     # §2 introspect navigation: bridge line when interest links to >24h memory
     scaffold_text = render(SCAFFOLD_ATTUNE, config.companion_name)
-    if interests and _has_older_memory_echo(interests, recent_all, now):
+    if interests and _has_older_memory_echo(interests, history, now):
         scaffold_text += (
             "\nThis keeps coming back — maybe worth sitting with a bit longer."
         )

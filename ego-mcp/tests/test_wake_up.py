@@ -199,7 +199,7 @@ class TestHandleWakeUp:
         for item in store._data.get("question_log", []):
             if isinstance(item, dict) and item.get("id") == qid:
                 item["created_at"] = (
-                    datetime.now(timezone.utc) - timedelta(days=60)
+                    datetime.now(timezone.utc) - timedelta(days=85)
                 ).isoformat()
         store._save()
 

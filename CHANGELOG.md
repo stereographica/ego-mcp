@@ -8,6 +8,30 @@ ego-mcp / dashboard のリリース履歴。
 - ego-mcp: ログの既定出力先を `/tmp` からリポジトリ直下の `logs/`(gitignore 対象)に変更。チェックアウト外にインストールした場合は `~/.ego-mcp/logs`。`EGO_MCP_LOG_DIR` を指定している場合の出力先は従来どおり
 - ego-mcp: ログを日次でローテートするよう変更 — 日付が変わると新しい `ego-mcp-YYYY-MM-DD.log` へ切り替え(従来は起動時の日付のファイルに書き続けていた)、過去分は最新 30 ファイルを残して削除する。保持数は `EGO_MCP_LOG_BACKUP_COUNT` で変更でき、`0` で無制限
 - dashboard: 既定のログ参照先を同じ `logs/` に変更(compose の `DASHBOARD_LOG_MOUNT_SOURCE` は `../logs`)。既存の `.env` に `DASHBOARD_LOG_MOUNT_SOURCE=/tmp` がある場合は書き換えが必要
+- ego-mcp: 「半減期」と定めている減衰を定義どおりに計算 — 問いの salience(重要度 × 14 日)と現在の関心(12 時間)が `exp(-t/h)` で計算され、実際には約 0.69 倍の期間で半減していた。問いが Active / Fading に留まる期間は従来の約 1.44 倍になる
+- ego-mcp: `remember` が保存できない値を拒否するよう変更 — 未知の `emotion` / `secondary` / `category` と範囲外の `intensity` / `valence` / `arousal` は、許容値を示すエラーになる(従来は黙って `neutral` / `daily` に置き換えるか、そのまま保存)
+- ego-mcp: 重みがなかった感情に想起ブースト(18 種)と衝動(16 種)を割り当て。`neutral` / `calm` / `peaceful` は意図的に衝動なし
+
+### Removed
+- ego-mcp: ChromaDB を読み込めないときの代替ストア `local_chromadb` を削除 — メモリ上にしか保存せず、終了時に記憶が消えていた。読み込めない場合は理由を示して起動を中止する
+
+### Security
+- ego-mcp: Gemini の API キーを URL ではなくヘッダーで送信 — httpx のログと HTTP エラーの文面にキーが残っていた
+- ego-mcp: private な記憶の本文、検索文、それらに由来する notion ラベルをログに出さない
+
+### Fixed
+- ego-mcp: 壊れた JSON を空データとして上書きしていた問題を修正 — 書き込みを原子的にし、読めないファイルは `*.corrupt-<日時>-<id>` として退避する。migration も壊れたファイルで停止しない
+- ego-mcp: Hopfield 想起が実際の ChromaDB では常に失敗していた問題、notion の減衰が consolidate のたびに重ねて適用されていた問題、stdout への出力が MCP の通信に混ざる問題を修正
+- ego-mcp: `recall` の日付・valence・arousal の条件が近傍だけに適用され、該当する記憶を取りこぼしていた問題を修正。リンク経由の候補にも同じ条件を適用し、日時は文字列ではなく時刻として比較する
+- ego-mcp: `remember` の保存後の処理(notion、同期、関係、欲求など)が失敗するとエラーになり、二重保存を招いていた問題を修正 — 保存済みであることと失敗した処理を応答に示す
+- ego-mcp: `forget` の後に残っていた本文(最新の内省ファイル、共有エピソードの要約)と参照(片方向リンク、notion の根拠)を取り除く
+- ego-mcp: `consolidate` の所要時間を短縮(記憶ごとの埋め込み API 呼び出しを廃止し、リンクは最後に一括保存)。相互にリンクした多数の記憶でも打ち切らない。関係者の補完は未補完の記憶だけを数える
+- ego-mcp: 削除した notion が次の `consolidate` で作り直される問題を修正(`notions_deleted.json` に記録)。`merge` は対象がない場合と自分自身への統合を区別して説明する
+- ego-mcp: introspect / wake_up / attune の「3 日・1 週間・1 か月」の要約が直近 30 件だけから作られていた問題を修正
+- ego-mcp: 埋め込み API の 5xx・接続エラー・タイムアウトも再試行する。欲求シグナルのキャッシュをモデルごとに区別する
+- ego-mcp: 因果リンク(`caused_by` / `leads_to`)の逆側を逆向きにし、自分自身へのリンクと未知の種類を拒否する。カンマを含むタグを分割しない(dashboard も対応)
+- ego-mcp: 一度の会話で複数の記憶を残すと翌日から「久しぶり」と扱われる問題、wake_up が相手の別名を解決しない問題、浅い充足が深い充足を打ち消す問題、introspect が創発的欲求の方向を渡していない問題を修正
+- ego-mcp: 空の環境変数を未設定として扱い、パスの `~` を展開する。`configure_desires` は読めない設定ファイルを説明し、上書きしない。`about about` などの文言、MCP に通知するバージョン、会話の話題推定(部分一致をやめ、日本語に対応)を修正
 
 ## [1.9.0] - 2026-09-17
 

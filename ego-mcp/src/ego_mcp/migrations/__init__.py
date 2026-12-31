@@ -10,6 +10,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Callable, cast
 
+from ego_mcp._json_files import atomic_write_json
+
 logger = logging.getLogger(__name__)
 
 _MIGRATION_FILENAME_PATTERN = re.compile(r"^[0-9]{4}_.+\.py$")
@@ -102,23 +104,20 @@ class MigrationRunner:
         try:
             with open(state_path, encoding="utf-8") as f:
                 payload = json.load(f)
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             logger.warning(
                 "Failed to read migration state %s; treating as empty state",
                 state_path,
             )
             return []
 
-        applied = payload.get("applied", [])
+        applied = payload.get("applied", []) if isinstance(payload, dict) else []
         if not isinstance(applied, list):
             return []
         return [name for name in applied if isinstance(name, str)]
 
     def _save_applied(self, state_path: Path, applied: list[str]) -> None:
-        state_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"applied": applied}
-        with open(state_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
+        atomic_write_json(state_path, {"applied": applied})
 
 
 def run_migrations(data_dir: Path) -> list[str]:

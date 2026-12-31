@@ -499,7 +499,7 @@ class TestAttuneAbsence:
 
         assert "Body sense:" in result
         assert (
-            "It's been quieter than usual with TestUser — about about two weeks."
+            "It's been quieter than usual with TestUser — about two weeks."
             in result
         )
         assert result.index("Body sense:") < result.index(
@@ -541,7 +541,7 @@ class TestAttuneAbsence:
         result = await _handle_attune(config, memory, {}, engine)
 
         assert (
-            "It's been quieter than usual with TestUser — about about a month."
+            "It's been quieter than usual with TestUser — about a month."
             in result
         )
         assert captured["absence_band"] == "long"

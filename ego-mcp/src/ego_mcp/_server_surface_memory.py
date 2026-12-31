@@ -4,24 +4,29 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable
 
 from ego_mcp import timezone_utils
 from ego_mcp._memory_queries import find_resurfacing_memories
-from ego_mcp._memory_serialization import memory_to_chromadb
+from ego_mcp._memory_serialization import join_names
 from ego_mcp._server_context import (
     _find_related_forgotten_questions,
     _relationship_store,
 )
 from ego_mcp._server_emotion_formatting import (
     _format_recall_entry,
+    _quote_memory,
     _recall_scaffold,
     _relative_time,
-    _truncate_for_quote,
 )
 from ego_mcp._server_param_validation import (
+    InvalidParameterError,
     MissingRequiredParameterError,
+    format_invalid_parameter_message,
     format_missing_parameter_message,
 )
 from ego_mcp._server_runtime import (
@@ -36,6 +41,7 @@ from ego_mcp.config import EgoConfig
 from ego_mcp.derived.co_retrieval_log import append_co_retrieval
 from ego_mcp.desire import DesireEngine
 from ego_mcp.desire_satisfaction import SignalEmbeddingCache, infer_desire_satisfaction
+from ego_mcp.episode import shared_summary_excerpt
 from ego_mcp.interoception import get_body_state
 from ego_mcp.memory import MemoryStore
 from ego_mcp.notion import (
@@ -51,7 +57,7 @@ from ego_mcp.scaffolds import (
     compose_response,
 )
 from ego_mcp.self_model import SelfModelStore
-from ego_mcp.types import Emotion, Memory, MemorySearchResult
+from ego_mcp.types import Category, Emotion, Memory, MemorySearchResult
 
 logger = logging.getLogger(__name__)
 _REMEMBER_DUPLICATE_PREFIX = "Not saved — very similar memory already exists."
@@ -190,6 +196,326 @@ def _normalize_anticipated_at(raw_value: Any) -> tuple[str, str]:
     return parsed.isoformat(), ""
 
 
+@dataclass
+class _RememberInput:
+    """The validated arguments of one remember call."""
+
+    content: str
+    emotion: str
+    secondary: list[str]
+    intensity: float
+    importance: int
+    category: str
+    valence: float
+    arousal: float
+    private: bool
+    tags: list[str]
+    shared_with: list[str]
+    related_memories: list[str]
+    satisfies: list[str]
+    anticipated_at: str
+    anticipation_note: str
+
+
+def _names(raw: Any) -> list[str]:
+    """Read a string or a list of strings, dropping blanks."""
+    candidates = [raw] if isinstance(raw, str) else raw if isinstance(raw, list) else []
+    return [item.strip() for item in candidates if isinstance(item, str) and item.strip()]
+
+
+def _choice(parameter: str, value: Any, allowed: type[Emotion] | type[Category]) -> str:
+    """Return ``value`` as one of ``allowed``; a typo must not become a default."""
+    normalized = value.strip().lower() if isinstance(value, str) else value
+    values = [item.value for item in allowed]
+    if normalized not in values:
+        raise InvalidParameterError(
+            format_invalid_parameter_message(
+                "remember", parameter, value, f"Allowed values: {' | '.join(values)}"
+            )
+        )
+    return str(normalized)
+
+
+def _unit_value(
+    args: dict[str, Any], parameter: str, default: float, low: float, high: float
+) -> float:
+    value = _float_or_default(args.get(parameter), default)
+    if not low <= value <= high:
+        raise InvalidParameterError(
+            format_invalid_parameter_message(
+                "remember", parameter, value, f"Allowed range: {low} to {high}"
+            )
+        )
+    return value
+
+
+def _parse_remember_args(args: dict[str, Any]) -> _RememberInput:
+    raw_emotion = args.get("emotion")
+    if not isinstance(raw_emotion, str) or not raw_emotion.strip():
+        raise MissingRequiredParameterError(
+            format_missing_parameter_message(
+                "remember", "emotion", guidance=_EMOTION_REQUIRED_GUIDANCE
+            )
+        )
+    emotion = _choice("emotion", raw_emotion, Emotion)
+    intensity, valence, arousal = EMOTION_DEFAULTS.get(emotion, (0.5, 0.0, 0.5))
+    try:
+        importance = max(1, min(5, int(args.get("importance", 3))))
+    except (TypeError, ValueError, OverflowError):
+        importance = 3
+    anticipated_at, anticipation_note = _normalize_anticipated_at(
+        args.get("anticipated_at")
+    )
+    return _RememberInput(
+        content=args["content"],
+        emotion=emotion,
+        secondary=[
+            _choice("secondary", item, Emotion) for item in _names(args.get("secondary"))
+        ],
+        intensity=_unit_value(args, "intensity", intensity, 0.0, 1.0),
+        importance=importance,
+        category=_choice("category", args.get("category") or "daily", Category),
+        valence=_unit_value(args, "valence", valence, -1.0, 1.0),
+        arousal=_unit_value(args, "arousal", arousal, 0.0, 1.0),
+        private=bool(args.get("private", False)),
+        tags=_normalize_tags(args.get("tags")),
+        shared_with=_names(args.get("shared_with")),
+        related_memories=_names(args.get("related_memories")),
+        satisfies=_names(args.get("satisfies")),
+        anticipated_at=anticipated_at,
+        anticipation_note=anticipation_note,
+    )
+
+
+class _FollowUps:
+    """Runs the steps that come after a memory is stored.
+
+    The memory exists by then. An error leaving the tool would read as "not
+    saved" and invite a second save, so a failed step is logged and named in
+    the response instead.
+    """
+
+    def __init__(self) -> None:
+        self.failed: list[str] = []
+
+    @contextmanager
+    def step(self, name: str) -> Iterator[None]:
+        try:
+            yield
+        except Exception:
+            logger.warning("remember follow-up failed: %s", name, exc_info=True)
+            self.failed.append(name)
+
+    def note(self) -> str:
+        if not self.failed:
+            return ""
+        return (
+            f"Note: the memory is saved, but this did not finish: {', '.join(self.failed)}. "
+            "Do not save it again."
+        )
+
+
+def _sync_note(memory: Memory) -> str:
+    sync = get_workspace_sync()
+    if sync is None or memory.is_private:
+        return ""
+    sync_result = sync.sync_memory(memory)
+    if sync_result.latest_monologue_updated:
+        return " Synced latest introspection to workspace."
+    if sync_result.daily_updated:
+        return " Synced to workspace memory logs."
+    return ""
+
+
+def _echo_lines(echoes: list[MemorySearchResult]) -> list[str]:
+    """Format up to two memories that resonate with the saved one."""
+    openings = ("This echoes something from", "And faintly, something from")
+    return [
+        f"{opening} [{_call_relative_time(echo.memory.timestamp)}]: "
+        f"{_quote_memory(echo.memory, 70)}"
+        for opening, echo in zip(openings, echoes)
+    ]
+
+
+def _forgotten_question_lines(memory: MemoryStore, content: str) -> list[str]:
+    questions = _find_related_forgotten_questions(memory, content)
+    if not questions:
+        return []
+    question = questions[0]
+    age_days = max(0, int(round(float(question.get("age_days", 0.0)))))
+    band = str(question.get("band", "dormant"))
+    return [
+        f'This triggered a forgotten question: "{question["question"]}"',
+        f"({band} for {age_days} days, importance: {question['importance']})",
+    ]
+
+
+def _record_shared_interactions(
+    config: EgoConfig, mem: Memory, person_ids: list[str]
+) -> list[str]:
+    """Log the interaction with each person; return lines about a reunion."""
+    store = _relationship_store(config)
+    now = timezone_utils.now()
+    reunion_line = ""
+    question_line = ""
+    for person in person_ids:
+        band, elapsed_days = absence_band(store.raw(person), now)
+        store.add_interaction(
+            person, mem.timestamp, tone=mem.emotional_trace.primary.value
+        )
+        if band not in ("quiet", "long"):
+            continue
+        store.set_reunion_note(
+            person, gap_days=elapsed_days, noted_at=now.isoformat()
+        )
+        if not reunion_line:
+            reunion_line = (
+                "A shared moment after a while — "
+                f"{approx_duration_words(elapsed_days)} since the last."
+            )
+        if not question_line:
+            question_line = format_shared_question_line(
+                SelfModelStore(config.data_dir / "self_model.json"), person
+            )
+    return [line for line in (reunion_line, question_line) if line]
+
+
+async def _create_shared_episode(
+    config: EgoConfig,
+    memory: MemoryStore,
+    mem: Memory,
+    person_ids: list[str],
+    related_memories: list[str],
+) -> str:
+    """Bundle the memory with its related ones and link the people to it."""
+    related_ids = [mem.id]
+    for candidate_id in dict.fromkeys(related_memories):
+        if await memory.get_by_id(candidate_id) is None:
+            logger.warning("Skipping unknown related memory id: %s", candidate_id)
+        elif candidate_id != mem.id:
+            related_ids.append(candidate_id)
+
+    store = _relationship_store(config)
+    display_names = ", ".join(store.get(person).name or person for person in person_ids)
+    episode = await get_episodes().create(
+        related_ids,
+        f"Shared experience with {display_names}: {shared_summary_excerpt(mem.content)}",
+    )
+    for person in person_ids:
+        store.add_shared_episode(person, episode.id)
+    return (
+        f"Shared episode created: {episode.id} "
+        f"({len(episode.memory_ids)} memories, with {display_names})"
+    )
+
+
+def _satisfy_desires(
+    params: _RememberInput,
+    desire_engine: DesireEngine,
+    embed_fn: Callable[[list[str]], list[list[float]]] | None,
+    signal_cache: SignalEmbeddingCache | None,
+) -> str:
+    """Ease the desires this memory speaks to; return a line about it."""
+    explicit_success = False
+    for desire_id in params.satisfies:
+        try:
+            desire_engine.satisfy(desire_id, quality=0.5)
+            explicit_success = True
+        except ValueError:
+            logger.warning("Unknown desire in satisfies: %s", desire_id)
+    if explicit_success:
+        return "Putting this into words eased something."
+    catalog = getattr(desire_engine, "catalog", None)
+    if embed_fn is None or catalog is None:
+        return ""
+
+    inferred = infer_desire_satisfaction(
+        params.content,
+        params.valence,
+        params.intensity,
+        catalog,
+        embed_fn,
+        signal_cache=signal_cache,
+    )
+    for desire_id, quality in inferred:
+        try:
+            desire_engine.satisfy(desire_id, quality=quality)
+        except ValueError:
+            logger.warning("Inferred unknown desire: %s", desire_id)
+    return "Something quieted — a little lighter now." if inferred else ""
+
+
+def _remember_scaffold(params: _RememberInput) -> str:
+    scaffold = (
+        SCAFFOLD_REMEMBER_INTROSPECTION
+        if params.category == Category.INTROSPECTION.value
+        else SCAFFOLD_REMEMBER
+    )
+    if not params.shared_with:
+        return scaffold
+    return (
+        "You recorded a shared experience. Does this change how you understand "
+        f"your relationship with them?\n{scaffold}"
+    )
+
+
+def _remember_log_context(
+    resurfaced: list[MemorySearchResult], notion_updates: list[tuple[str, str]]
+) -> dict[str, object]:
+    context: dict[str, object] = {}
+    if resurfaced:
+        context["resurfaced_memory_id"] = ",".join(
+            result.memory.id for result in resurfaced
+        )
+    for state in ("reinforced", "weakened", "dormant"):
+        notion_ids = [
+            notion_id for notion_id, updated in notion_updates if updated == state
+        ]
+        if notion_ids:
+            context[f"notion_{state}"] = ",".join(notion_ids)
+    confidences = {
+        notion_id: notion.confidence
+        for notion_id, _state in notion_updates
+        if (notion := get_notion_store().get_by_id(notion_id)) is not None
+    }
+    if confidences:
+        context["notion_confidence"] = max(confidences.values())
+        context["notion_confidences"] = json.dumps(confidences, sort_keys=True)
+    return context
+
+
+async def _share_memory(
+    config: EgoConfig,
+    memory: MemoryStore,
+    mem: Memory,
+    params: _RememberInput,
+    follow_ups: _FollowUps,
+) -> list[str]:
+    """Record who a memory was shared with, in each place that keeps it."""
+    store = _relationship_store(config)
+    person_ids = list(
+        dict.fromkeys(store.resolve_person(name) or name for name in params.shared_with)
+    )
+    mem.involved_person_ids = person_ids
+    update_tool_metadata(involved_person_ids=json.dumps(person_ids))
+    with follow_ups.step("recording who was involved"):
+        memory._ensure_connected().update(
+            ids=[mem.id],
+            metadatas=[{"involved_person_ids": join_names(person_ids)}],
+        )
+    reunion_lines: list[str] = []
+    with follow_ups.step("updating the relationship"):
+        reunion_lines = _record_shared_interactions(config, mem, person_ids)
+    episode_lines: list[str] = []
+    with follow_ups.step("creating the shared episode"):
+        episode_lines = [
+            await _create_shared_episode(
+                config, memory, mem, person_ids, params.related_memories
+            )
+        ]
+    return [*episode_lines, *reunion_lines]
+
+
 async def _handle_remember(
     config: EgoConfig,
     memory: MemoryStore,
@@ -201,336 +527,72 @@ async def _handle_remember(
 ) -> str:
     """Save a memory with auto-linking."""
     _set_tool_context("remember", {})
-    content = args["content"]
-    emotion = args.get("emotion")
-    if not isinstance(emotion, str) or not emotion.strip():
-        raise MissingRequiredParameterError(
-            format_missing_parameter_message(
-                "remember", "emotion", guidance=_EMOTION_REQUIRED_GUIDANCE
-            )
-        )
-    defaults = EMOTION_DEFAULTS.get(emotion, (0.5, 0.0, 0.5))
-    secondary = args.get("secondary")
-    intensity = (
-        _float_or_default(args.get("intensity"), defaults[0])
-        if "intensity" in args
-        else defaults[0]
-    )
-    raw_importance = args.get("importance", 3)
-    try:
-        importance = max(1, min(5, int(raw_importance)))
-    except (TypeError, ValueError):
-        importance = 3
-    category = args.get("category", "daily")
-    valence = (
-        _float_or_default(args.get("valence"), defaults[1])
-        if "valence" in args
-        else defaults[1]
-    )
-    arousal = (
-        _float_or_default(args.get("arousal"), defaults[2])
-        if "arousal" in args
-        else defaults[2]
-    )
-    private = bool(args.get("private", False))
-    body_state = args.get("body_state") or _call_get_body_state()
-    tags = _normalize_tags(args.get("tags"))
-    shared_with_raw = args.get("shared_with")
-    related_memories_raw = args.get("related_memories")
-    satisfies_raw = args.get("satisfies")
-    anticipated_at, anticipation_note = _normalize_anticipated_at(
-        args.get("anticipated_at")
-    )
-
-    mem, num_links, linked_results, duplicate_of = await memory.save_with_auto_link(
-        content=content,
-        emotion=emotion,
-        secondary=secondary,
-        intensity=intensity,
-        importance=importance,
-        category=category,
-        valence=valence,
-        arousal=arousal,
-        body_state=body_state,
-        tags=tags,
-        private=private,
-        anticipated_at=anticipated_at,
+    params = _parse_remember_args(args)
+    mem, _num_links, linked_results, duplicate_of = await memory.save_with_auto_link(
+        content=params.content,
+        emotion=params.emotion,
+        secondary=params.secondary,
+        intensity=params.intensity,
+        importance=params.importance,
+        category=params.category,
+        valence=params.valence,
+        arousal=params.arousal,
+        body_state=args.get("body_state") or _call_get_body_state(),
+        tags=params.tags,
+        private=params.private,
+        anticipated_at=params.anticipated_at,
     )
     if mem is None and duplicate_of is not None:
         age = _call_relative_time(duplicate_of.memory.timestamp)
-        snippet = _truncate_for_quote(duplicate_of.memory.content, limit=120)
-        data = (
+        return compose_response(
             f"{_REMEMBER_DUPLICATE_PREFIX}\n"
-            f"Existing ({duplicate_of.memory.id}, {age}): {snippet}"
-        )
-        scaffold = (
+            f"Existing ({duplicate_of.memory.id}, {age}): "
+            f"{_quote_memory(duplicate_of.memory, 120)}",
             "Is there truly something new here, or is this a repetition?\n"
-            "If something has deepened, what changed?"
+            "If something has deepened, what changed?",
         )
-        return compose_response(data, scaffold)
-
     if mem is None:
         raise RuntimeError(
             "save_with_auto_link returned no memory without duplicate metadata"
         )
 
-    notion_updates = update_notion_from_memory(get_notion_store(), mem)
-    sync = get_workspace_sync()
+    follow_ups = _FollowUps()
+    lines: list[str] = []
+    notion_updates: list[tuple[str, str]] = []
+    with follow_ups.step("updating notions"):
+        notion_updates = update_notion_from_memory(get_notion_store(), mem)
     sync_note = ""
-    if sync is not None and not mem.is_private:
-        try:
-            sync_result = sync.sync_memory(mem)
-            if sync_result.latest_monologue_updated:
-                sync_note = " Synced latest introspection to workspace."
-            elif sync_result.daily_updated:
-                sync_note = " Synced to workspace memory logs."
-        except OSError as exc:
-            logger.warning("Workspace sync failed: %s", exc)
-
-    resurfaced = await find_resurfacing_memories(
-        memory,
-        mem.content,
-        exclude_ids={mem.id},
-        # The memory just saved *is* the newest one, so its primary emotion is
-        # the current mood by the same definition recall uses.
-        access_mood=mem.emotional_trace.primary.value,
-    )
-    top_links = sorted(linked_results, key=lambda r: r.distance)[:3]
-    resonance_lines: list[str] = []
-    all_echoes = [*top_links, *resurfaced]
-    for i, echo in enumerate(all_echoes[:2]):
-        age = _call_relative_time(echo.memory.timestamp)
-        snippet = _truncate_for_quote(echo.memory.content, limit=70)
-        if i == 0:
-            resonance_lines.append(
-                f"This echoes something from [{age}]: {snippet}"
-            )
-        else:
-            resonance_lines.append(
-                f"And faintly, something from [{age}]: {snippet}"
-            )
-    link_section = "\n".join(resonance_lines) if resonance_lines else ""
-
-    forgotten_section = ""
-    related_questions = _find_related_forgotten_questions(memory, mem.content)
-    if related_questions:
-        q = related_questions[0]
-        age_days = max(0, int(round(float(q.get("age_days", 0.0)))))
-        band = str(q.get("band", "dormant"))
-        forgotten_section = (
-            "\n"
-            f'This triggered a forgotten question: "{q["question"]}"\n'
-            f"({band} for {age_days} days, importance: {q['importance']})"
+    with follow_ups.step("syncing to the workspace"):
+        sync_note = _sync_note(mem)
+    resurfaced: list[MemorySearchResult] = []
+    with follow_ups.step("looking for resurfacing memories"):
+        resurfaced = await find_resurfacing_memories(
+            memory,
+            mem.content,
+            exclude_ids={mem.id},
+            # The memory just saved *is* the newest one, so its primary emotion
+            # is the current mood by the same definition recall uses.
+            access_mood=mem.emotional_trace.primary.value,
         )
-
-    shared_with: list[str] = []
-    if isinstance(shared_with_raw, str):
-        person = shared_with_raw.strip()
-        if person:
-            shared_with = [person]
-    elif isinstance(shared_with_raw, list):
-        for item in shared_with_raw:
-            if isinstance(item, str):
-                person = item.strip()
-                if person:
-                    shared_with.append(person)
-    shared_with_provided = bool(shared_with)
-
-    # Canonicalize shared_with names via alias resolution
-    if shared_with:
-        _rs = _relationship_store(config)
-        canonicalized: list[str] = []
-        for p in shared_with:
-            resolved = _rs.resolve_person(p)
-            canonicalized.append(resolved if resolved is not None else p)
-        # Deduplicate while preserving order
-        shared_with = list(dict.fromkeys(canonicalized))
-
-    shared_episode_section = ""
-    reunion_section = ""
-    reunion_question_section = ""
-    if shared_with:
-        related_ids: list[str] = []
-        if isinstance(related_memories_raw, list):
-            for memory_id in related_memories_raw:
-                if not isinstance(memory_id, str):
-                    continue
-                candidate_id = memory_id.strip()
-                if not candidate_id:
-                    continue
-                existing = await memory.get_by_id(candidate_id)
-                if existing is None:
-                    logger.warning("Skipping unknown related memory id: %s", candidate_id)
-                    continue
-                related_ids.append(candidate_id)
-
-        # Convert canonical IDs to display names for human-readable output
-        _rs2 = _relationship_store(config)
-        display_names: list[str] = []
-        for pid in shared_with:
-            rel = _rs2.get(pid)
-            display_names.append(rel.name if rel and rel.name else pid)
-        shared_episode_section = ""
-        if shared_with:
-            related_ids = list(dict.fromkeys([mem.id, *related_ids]))
-            summary = f"Shared experience with {', '.join(display_names)}: {str(content)[:100]}"
-            mem.involved_person_ids = list(shared_with)
-            # Persist involved_person_ids to ChromaDB metadata before episode creation
-            # so it survives even if episode_store.create() fails
-            try:
-                collection = memory._ensure_connected()
-                if hasattr(collection, 'update'):
-                    collection.update(
-                        ids=[mem.id],
-                        metadatas=[memory_to_chromadb(mem)],
-                    )
-            except (AttributeError, TypeError, KeyError, ValueError) as exc:
-                logger.debug("involved_person_ids persist failed (non-fatal): %s", exc)
-            relationship_store = _relationship_store(config)
-            interaction_now = timezone_utils.now()
-            interaction_now_iso = interaction_now.isoformat()
-            reunion_tone = mem.emotional_trace.primary.value
-            for person in shared_with:
-                band, elapsed_days = absence_band(
-                    relationship_store.raw(person),
-                    interaction_now,
-                )
-                relationship_store.add_interaction(
-                    person,
-                    mem.timestamp,
-                    tone=reunion_tone,
-                )
-                if band in ("quiet", "long"):
-                    relationship_store.set_reunion_note(
-                        person,
-                        gap_days=elapsed_days,
-                        noted_at=interaction_now_iso,
-                    )
-                    if not reunion_section:
-                        elapsed_words = approx_duration_words(elapsed_days)
-                        reunion_section = (
-                            "A shared moment after a while — "
-                            f"about {elapsed_words} since the last."
-                        )
-                    if not reunion_question_section:
-                        reunion_question_section = format_shared_question_line(
-                            SelfModelStore(config.data_dir / "self_model.json"),
-                            person,
-                        )
-            try:
-                episode_store = get_episodes()
-                episode = await episode_store.create(related_ids, summary)
-                for person in shared_with:
-                    relationship_store.add_shared_episode(person, episode.id)
-                shared_episode_section = (
-                    "\n"
-                    f"Shared episode created: {episode.id} "
-                    f"({len(episode.memory_ids)} memories, with {', '.join(display_names)})"
-                )
-            except Exception as exc:
-                logger.warning("Shared episode creation failed: %s", exc)
-
-    desire_settling_section = ""
+    nearest = sorted(linked_results, key=lambda result: result.distance)[:3]
+    lines.extend(_echo_lines([*nearest, *resurfaced]))
+    with follow_ups.step("checking forgotten questions"):
+        lines.extend(_forgotten_question_lines(memory, mem.content))
+    if params.shared_with:
+        lines.extend(await _share_memory(config, memory, mem, params, follow_ups))
     if desire_engine is not None:
-        satisfies_explicit: list[str] = []
-        if isinstance(satisfies_raw, list):
-            satisfies_explicit = [
-                s.strip() for s in satisfies_raw if isinstance(s, str) and s.strip()
-            ]
-        explicit_success = False
-        if satisfies_explicit:
-            for desire_id in satisfies_explicit:
-                try:
-                    desire_engine.satisfy(desire_id, quality=0.5)
-                    explicit_success = True
-                except ValueError:
-                    logger.warning("Unknown desire in satisfies: %s", desire_id)
-            if explicit_success:
-                desire_settling_section = "Putting this into words eased something."
-        if not explicit_success and embed_fn is not None:
-            catalog = getattr(desire_engine, "catalog", None)
-            if catalog is not None:
-                inferred = infer_desire_satisfaction(
-                    content, valence, intensity, catalog, embed_fn,
-                    signal_cache=signal_cache,
-                )
-                for desire_id, quality in inferred:
-                    try:
-                        desire_engine.satisfy(desire_id, quality=quality)
-                    except ValueError:
-                        logger.warning(
-                            "Inferred unknown desire: %s", desire_id
-                        )
-                if inferred:
-                    desire_settling_section = (
-                        "Something quieted — a little lighter now."
-                    )
+        with follow_ups.step("settling desires"):
+            lines.append(
+                _satisfy_desires(params, desire_engine, embed_fn, signal_cache)
+            )
+    with follow_ups.step("collecting telemetry"):
+        _set_tool_context("remember", _remember_log_context(resurfaced, notion_updates))
 
-    data_parts = [f"Saved ({mem.id}).{sync_note}"]
-    if link_section:
-        data_parts.append(link_section)
-    if forgotten_section:
-        data_parts.append(forgotten_section.strip())
-    if shared_episode_section:
-        data_parts.append(shared_episode_section.strip())
-    if reunion_section:
-        data_parts.append(reunion_section)
-    if reunion_question_section:
-        data_parts.append(reunion_question_section)
-    if desire_settling_section:
-        data_parts.append(desire_settling_section)
-    if anticipation_note:
-        data_parts.append(anticipation_note)
-    data = "\n".join(data_parts)
-    if category == "introspection":
-        if shared_with_provided:
-            scaffold = (
-                "You recorded a shared experience. Does this change how you understand "
-                "your relationship with them?\n"
-                f"{SCAFFOLD_REMEMBER_INTROSPECTION}"
-            )
-        else:
-            scaffold = SCAFFOLD_REMEMBER_INTROSPECTION
-    elif shared_with_provided:
-        scaffold = (
-            "You recorded a shared experience. Does this change how you understand "
-            "your relationship with them?\n"
-            f"{SCAFFOLD_REMEMBER}"
-        )
-    else:
-        scaffold = SCAFFOLD_REMEMBER
-    remember_context: dict[str, object] = {}
-    if resurfaced:
-        remember_context["resurfaced_memory_id"] = ",".join(
-            result.memory.id for result in resurfaced
-        )
-    if notion_updates:
-        by_state: dict[str, list[str]] = {}
-        notion_confidences: dict[str, float] = {}
-        notion_store = get_notion_store()
-        for notion_id, state in notion_updates:
-            by_state.setdefault(state, []).append(notion_id)
-            notion = notion_store.get_by_id(notion_id)
-            if notion is not None:
-                notion_confidences[notion_id] = notion.confidence
-        if "reinforced" in by_state:
-            remember_context["notion_reinforced"] = ",".join(by_state["reinforced"])
-        if "weakened" in by_state:
-            remember_context["notion_weakened"] = ",".join(by_state["weakened"])
-        if "dormant" in by_state:
-            remember_context["notion_dormant"] = ",".join(by_state["dormant"])
-        if notion_confidences:
-            remember_context["notion_confidence"] = max(notion_confidences.values())
-            remember_context["notion_confidences"] = json.dumps(
-                notion_confidences,
-                sort_keys=True,
-            )
-    if mem.involved_person_ids:
-        update_tool_metadata(
-            involved_person_ids=json.dumps(mem.involved_person_ids),
-        )
-    _set_tool_context("remember", remember_context)
-    return compose_response(data, scaffold)
+    lines.extend([params.anticipation_note, follow_ups.note()])
+    data = "\n".join(
+        [f"Saved ({mem.id}).{sync_note}", *(line for line in lines if line)]
+    )
+    return compose_response(data, _remember_scaffold(params))
 
 
 async def _handle_recall_explore(

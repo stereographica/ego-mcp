@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import random
+from dataclasses import dataclass, fields
 from datetime import datetime
+from itertools import batched
 from typing import TYPE_CHECKING, Any
 
 from ego_mcp import timezone_utils
@@ -16,6 +18,7 @@ from ego_mcp._memory_scoring import (
 )
 from ego_mcp._memory_serialization import (
     access_log_to_json,
+    is_private_metadata,
     links_to_json,
     memory_from_chromadb,
 )
@@ -34,6 +37,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 _SPREAD_WEIGHT = 0.3
+_MAX_IDS_PER_QUERY = 10_000
 _DORMANT_DECAY_THRESHOLD = 0.3
 PROUST_PROBABILITY = 0.25
 _RRF_K = 60
@@ -180,36 +184,107 @@ async def _increment_access_metadata(
         )
 
 
+@dataclass(frozen=True)
+class RecallFilter:
+    """Explicit conditions a memory has to meet to be returned."""
+
+    emotion: str | None = None
+    category: str | None = None
+    date_from: str | None = None
+    date_to: str | None = None
+    valence_range: list[float] | None = None
+    arousal_range: list[float] | None = None
+
+    @property
+    def is_active(self) -> bool:
+        return any(getattr(self, item.name) for item in fields(self))
+
+    def matches(self, memory: Memory) -> bool:
+        trace = memory.emotional_trace
+        if self.emotion and trace.primary.value != self.emotion:
+            return False
+        if self.category and memory.category.value != self.category:
+            return False
+        if self.date_from or self.date_to:
+            timestamp = timezone_utils.parse_iso(memory.timestamp)
+            if timestamp is None:
+                return False
+            if (
+                self.date_from
+                and timestamp < timezone_utils.period_bounds(self.date_from)[0]
+            ):
+                return False
+            if (
+                self.date_to
+                and timestamp >= timezone_utils.period_bounds(self.date_to)[1]
+            ):
+                return False
+        return _in_range(trace.valence, self.valence_range) and _in_range(
+            trace.arousal, self.arousal_range
+        )
+
+
+def _in_range(value: float, bounds: list[float] | None) -> bool:
+    if bounds is None or len(bounds) != 2:
+        return True
+    return min(bounds) <= value <= max(bounds)
+
+
+def _matching_ids(store: MemoryStore, conditions: RecallFilter) -> list[str] | None:
+    """Ids of all memories that meet ``conditions``; ``None`` means no condition.
+
+    The filter runs before the similarity search. Filtering the nearest hits
+    afterwards loses every match that ranks below unrelated newer memories.
+    """
+    if not conditions.is_active:
+        return None
+    stored = store._ensure_connected().get(include=["metadatas"])
+    return [
+        memory_id
+        for memory_id, metadata in zip(stored["ids"], stored["metadatas"])
+        if conditions.matches(memory_from_chromadb(memory_id, "", metadata))
+    ]
+
+
 async def _query_semantic_results(
     store: MemoryStore,
     query: str,
     n_results: int,
     *,
     raw_distance_only: bool = False,
+    conditions: RecallFilter = RecallFilter(),
 ) -> list[MemorySearchResult]:
     collection = store._ensure_connected()
-    collection_count = int(collection.count())
-    if collection_count == 0:
+    allowed_ids = _matching_ids(store, conditions)
+    available = int(collection.count()) if allowed_ids is None else len(allowed_ids)
+    if available == 0:
         return []
 
-    raw = collection.query(
-        query_texts=[query],
-        n_results=min(n_results, collection_count),
-        include=["documents", "metadatas", "distances"],
+    # SQLite takes a limited number of ids per statement.
+    batches = (
+        [{}]
+        if allowed_ids is None
+        else [{"ids": list(batch)} for batch in batched(allowed_ids, _MAX_IDS_PER_QUERY)]
     )
-    ids = raw.get("ids", [[]])[0]
-    docs = raw.get("documents", [[]])[0]
-    metas = raw.get("metadatas", [[]])[0]
-    distances = raw.get("distances", [[]])[0]
-
     results: list[MemorySearchResult] = []
-    for memory_id, doc, meta, distance in zip(ids, docs, metas, distances):
-        memory = memory_from_chromadb(memory_id, doc, meta)
-        distance_value = float(distance)
-        if raw_distance_only:
-            results.append(_raw_semantic_result(memory, distance_value))
-        else:
-            results.append(_scored_result(memory, distance_value))
+    for batch in batches:
+        raw = collection.query(
+            query_texts=[query],
+            n_results=min(n_results, len(batch["ids"]) if batch else available),
+            include=["documents", "metadatas", "distances"],
+            **batch,
+        )
+        for memory_id, doc, meta, distance in zip(
+            raw["ids"][0], raw["documents"][0], raw["metadatas"][0], raw["distances"][0]
+        ):
+            memory = memory_from_chromadb(memory_id, doc, meta)
+            distance_value = float(distance)
+            if raw_distance_only:
+                results.append(_raw_semantic_result(memory, distance_value))
+            else:
+                results.append(_scored_result(memory, distance_value))
+    if len(batches) > 1:
+        results = sorted(results, key=lambda item: item.distance)[:n_results]
     results.sort(key=lambda item: item.distance if raw_distance_only else item.score)
     return results
 
@@ -219,29 +294,15 @@ async def _sample_dormant_memories(
     query: str,
     decay_threshold: float = _DORMANT_DECAY_THRESHOLD,
     max_candidates: int = 5,
-    valence_range: list[float] | None = None,
-    arousal_range: list[float] | None = None,
+    conditions: RecallFilter = RecallFilter(),
 ) -> list[MemorySearchResult]:
     candidates = await _query_semantic_results(
         store,
         query,
         n_results=30,
         raw_distance_only=True,
+        conditions=conditions,
     )
-    if valence_range is not None and len(valence_range) == 2:
-        low, high = min(valence_range), max(valence_range)
-        candidates = [
-            result
-            for result in candidates
-            if low <= result.memory.emotional_trace.valence <= high
-        ]
-    if arousal_range is not None and len(arousal_range) == 2:
-        low, high = min(arousal_range), max(arousal_range)
-        candidates = [
-            result
-            for result in candidates
-            if low <= result.memory.emotional_trace.arousal <= high
-        ]
     dormant = [result for result in candidates if result.decay < decay_threshold]
     return dormant[:max_candidates]
 
@@ -273,6 +334,7 @@ async def _apply_spreading_activation(
     store: MemoryStore,
     base_results: list[MemorySearchResult],
     n_results: int,
+    conditions: RecallFilter = RecallFilter(),
 ) -> list[MemorySearchResult]:
     if not base_results:
         return []
@@ -284,7 +346,7 @@ async def _apply_spreading_activation(
             if link.target_id in existing_ids:
                 continue
             target = await get_by_id(store, link.target_id)
-            if target is None:
+            if target is None or not conditions.matches(target):
                 continue
             target_result = _scored_result(target, source.distance)
             target_result.score = max(
@@ -299,42 +361,6 @@ async def _apply_spreading_activation(
     expanded = [*base_results, *spread_candidates.values()]
     expanded.sort(key=lambda result: result.score)
     return expanded[:n_results]
-
-
-def _passes_post_filters(
-    memory: Memory,
-    *,
-    emotion_filter: str | None,
-    category_filter: str | None,
-    date_from: str | None,
-    date_to: str | None,
-    valence_range: list[float] | None,
-    arousal_range: list[float] | None,
-) -> bool:
-    """Python-side filter shared by semantic and lexical-sourced candidates.
-
-    ``emotion_filter``/``category_filter`` are already applied server-side
-    (ChromaDB ``where``) for semantic candidates, so re-checking them here is
-    a harmless no-op for those; it is what makes lexical-only candidates
-    (fetched by id, bypassing ``where``) respect the same filters.
-    """
-    if emotion_filter and memory.emotional_trace.primary.value != emotion_filter:
-        return False
-    if category_filter and memory.category.value != category_filter:
-        return False
-    if date_from and memory.timestamp < date_from:
-        return False
-    if date_to and memory.timestamp[: len(date_to)] > date_to:
-        return False
-    if valence_range is not None and len(valence_range) == 2:
-        valence = memory.emotional_trace.valence
-        if valence < min(valence_range) or valence > max(valence_range):
-            return False
-    if arousal_range is not None and len(arousal_range) == 2:
-        arousal = memory.emotional_trace.arousal
-        if arousal < min(arousal_range) or arousal > max(arousal_range):
-            return False
-    return True
 
 
 async def search(
@@ -356,35 +382,28 @@ async def search(
     """
     collection = store._ensure_connected()
 
-    where_clauses: list[dict[str, Any]] = []
-    if emotion_filter:
-        where_clauses.append({"emotion": emotion_filter})
-    if category_filter:
-        where_clauses.append({"category": category_filter})
-
-    collection_count = collection.count()
-    if collection_count == 0:
+    if collection.count() == 0:
         return []
 
-    has_date_filter = bool(date_from or date_to)
-    has_valence_filter = bool(valence_range and len(valence_range) == 2)
-    has_arousal_filter = bool(arousal_range and len(arousal_range) == 2)
-    fetch_n = n_results
-    if has_date_filter or has_valence_filter or has_arousal_filter:
-        fetch_n = max(n_results * 5, 20)
+    conditions = RecallFilter(
+        emotion=emotion_filter,
+        category=category_filter,
+        date_from=date_from,
+        date_to=date_to,
+        valence_range=valence_range,
+        arousal_range=arousal_range,
+    )
+    allowed_ids = _matching_ids(store, conditions)
+    available = int(collection.count()) if allowed_ids is None else len(allowed_ids)
+    if available == 0:
+        return []
 
-    query_kwargs: dict[str, Any] = {
-        "query_texts": [query],
-        "n_results": min(fetch_n, collection_count),
-        "include": ["documents", "metadatas", "distances"],
-    }
-    if where_clauses:
-        if len(where_clauses) == 1:
-            query_kwargs["where"] = where_clauses[0]
-        else:
-            query_kwargs["where"] = {"$and": where_clauses}
-
-    raw = collection.query(**query_kwargs)
+    raw = collection.query(
+        query_texts=[query],
+        n_results=min(n_results, available),
+        include=["documents", "metadatas", "distances"],
+        **({} if allowed_ids is None else {"ids": allowed_ids}),
+    )
 
     ids = raw.get("ids", [[]])[0]
     docs = raw.get("documents", [[]])[0]
@@ -399,22 +418,16 @@ async def search(
         semantic_distance[mid] = float(dist)
         semantic_rank[mid] = rank
 
-    def _passes(memory: Memory) -> bool:
-        return _passes_post_filters(
-            memory,
-            emotion_filter=emotion_filter,
-            category_filter=category_filter,
-            date_from=date_from,
-            date_to=date_to,
-            valence_range=valence_range,
-            arousal_range=arousal_range,
-        )
-
     lexical_ids: list[str] = []
     lexical = getattr(store, "lexical", None)
     if lexical is not None:
         try:
-            lexical_ids = lexical.search(query, limit=fetch_n)
+            if allowed_ids is None:
+                lexical_ids = lexical.search(query, limit=n_results)
+            else:
+                allowed = set(allowed_ids)
+                hits = lexical.search(query, limit=int(collection.count()))
+                lexical_ids = [mid for mid in hits if mid in allowed][:n_results]
         except Exception as exc:
             logger.warning(
                 "Lexical search failed, continuing with semantic-only results: %s",
@@ -428,7 +441,6 @@ async def search(
         semantic_only_results: list[MemorySearchResult] = [
             _scored_result(semantic_memories[mid], semantic_distance[mid])
             for mid in ids
-            if _passes(semantic_memories[mid])
         ]
         semantic_only_results.sort(key=lambda r: r.score)
         return semantic_only_results[:n_results]
@@ -455,7 +467,7 @@ async def search(
     search_results: list[MemorySearchResult] = []
     for mid in [*ids, *lexical_only_ids]:
         memory = semantic_memories.get(mid) or lexical_only_memories.get(mid)
-        if memory is None or not _passes(memory):
+        if memory is None:
             continue
         rrf = 0.0
         if mid in semantic_rank:
@@ -505,6 +517,9 @@ async def recall(
     if collection.count() == 0:
         return []
 
+    conditions = RecallFilter(
+        valence_range=valence_range, arousal_range=arousal_range
+    )
     explicit_filters = bool(emotion_filter or category_filter or date_from or date_to)
     if explicit_filters:
         results = await search(
@@ -543,8 +558,7 @@ async def recall(
     dormant_candidates = await _sample_dormant_memories(
         store,
         context,
-        valence_range=valence_range,
-        arousal_range=arousal_range,
+        conditions=conditions,
     )
 
     candidate_pool: list[MemorySearchResult] = []
@@ -565,17 +579,23 @@ async def recall(
         )
         embeddings = embed_results.get("embeddings")
 
-        if embeddings and len(embeddings) > 0:
-            contents = [result.memory.content for result in candidate_pool]
-            store._hopfield.store(embeddings, candidate_ids, contents)
+        # ChromaDB returns a numpy array, whose truth value is an error.
+        if embeddings is not None and len(embeddings) > 0:
+            # get() answers in storage order, not in the order of the ids asked for.
+            embedded_ids = list(embed_results["ids"])
+            content_by_id = {
+                result.memory.id: result.memory.content for result in candidate_pool
+            }
+            contents = [content_by_id[memory_id] for memory_id in embedded_ids]
+            store._hopfield.store(embeddings, embedded_ids, contents)
 
             query_embeddings = store._embedding_fn([context])
-            if query_embeddings and len(query_embeddings) > 0:
+            if query_embeddings is not None and len(query_embeddings) > 0:
                 _, similarities = store._hopfield.retrieve(query_embeddings[0])
 
                 if similarities:
                     hopfield_results = store._hopfield.recall_results(
-                        similarities, k=len(candidate_ids)
+                        similarities, k=len(embedded_ids)
                     )
                     hopfield_scores = {
                         result.memory_id: result.hopfield_score for result in hopfield_results
@@ -604,7 +624,9 @@ async def recall(
     except Exception as exc:
         logger.warning("Hopfield recall fallback to semantic-only: %s", exc)
 
-    base_results = await _apply_spreading_activation(store, base_results, n_results)
+    base_results = await _apply_spreading_activation(
+        store, base_results, n_results, conditions
+    )
 
     proust_result: MemorySearchResult | None = None
     if dormant_candidates and random.random() < proust_probability:
@@ -699,7 +721,9 @@ async def list_recent(
     for mid, doc, meta in zip(ids, docs, metas):
         memories.append(memory_from_chromadb(mid, doc, meta))
 
-    memories.sort(key=lambda memory: memory.timestamp, reverse=True)
+    memories.sort(
+        key=lambda memory: timezone_utils.sort_key(memory.timestamp), reverse=True
+    )
     return memories[:n]
 
 
@@ -767,25 +791,68 @@ async def get_by_id(store: MemoryStore, memory_id: str) -> Memory | None:
         return None
 
 
+def neighbor_distances(
+    store: MemoryStore, memory_ids: list[str], k: int
+) -> dict[str, dict[str, float]]:
+    """Return the ``k`` nearest memories of each id, closest first.
+
+    Uses the stored embeddings, so no embedding request is made, and asks
+    ChromaDB for all neighbours in one query.
+    """
+    collection = store._ensure_connected()
+    stored = collection.get(ids=memory_ids, include=["embeddings"])
+    if len(stored["ids"]) == 0:
+        return {}
+    found = collection.query(
+        query_embeddings=stored["embeddings"],
+        n_results=min(k + 1, int(collection.count())),
+        include=["distances"],
+    )
+    result: dict[str, dict[str, float]] = {}
+    for memory_id, ids, distances in zip(
+        stored["ids"], found["ids"], found["distances"]
+    ):
+        others = [pair for pair in zip(ids, distances) if pair[0] != memory_id]
+        result[memory_id] = {other: float(dist) for other, dist in others[:k]}
+    return result
+
+
+def private_ids(store: MemoryStore, memory_ids: list[str]) -> set[str]:
+    """Return which of ``memory_ids`` belong to private memories."""
+    if not memory_ids:
+        return set()
+    found = store._ensure_connected().get(ids=memory_ids, include=["metadatas"])
+    return {
+        memory_id
+        for memory_id, metadata in zip(found["ids"], found["metadatas"])
+        if is_private_metadata(metadata)
+    }
+
+
 async def delete(store: MemoryStore, memory_id: str) -> Memory | None:
-    """Delete a memory and clean reverse links from linked targets."""
+    """Delete a memory and every link that points to it."""
     collection = store._ensure_connected()
     memory = await get_by_id(store, memory_id)
     if memory is None:
         return None
 
-    for link in memory.linked_ids:
-        target = await get_by_id(store, link.target_id)
-        if target is None:
+    # Scan rather than follow memory.linked_ids: links can be one-sided.
+    stored = collection.get(include=["metadatas"])
+    referring: list[Memory] = []
+    for other_id, metadata in zip(stored["ids"], stored["metadatas"]):
+        if memory_id not in str(metadata.get("linked_ids", "")):
             continue
-        cleaned_links = [
-            existing for existing in target.linked_ids if existing.target_id != memory_id
-        ]
-        if len(cleaned_links) == len(target.linked_ids):
-            continue
+        other = memory_from_chromadb(other_id, "", metadata)
+        kept = [link for link in other.linked_ids if link.target_id != memory_id]
+        if len(kept) != len(other.linked_ids):
+            other.linked_ids = kept
+            referring.append(other)
+    if referring:
         collection.update(
-            ids=[target.id],
-            metadatas=[{"linked_ids": links_to_json(cleaned_links)}],
+            ids=[other.id for other in referring],
+            metadatas=[
+                {"linked_ids": links_to_json(other.linked_ids)} for other in referring
+            ],
         )
 
     collection.delete(ids=[memory_id])

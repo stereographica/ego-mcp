@@ -12,6 +12,7 @@ import pytest
 from mcp.types import TextContent
 
 import ego_mcp.server as server_mod
+from ego_mcp._server_param_validation import InvalidParameterError
 from ego_mcp.chromadb_compat import load_chromadb
 from ego_mcp.config import EgoConfig
 from ego_mcp.consolidation import (
@@ -24,9 +25,9 @@ from ego_mcp.embedding import EgoEmbeddingFunction, EmbeddingProvider
 from ego_mcp.episode import EpisodeStore
 from ego_mcp.impulse import ImpulseManager
 from ego_mcp.memory import MemoryStore
-from ego_mcp.notion import NotionStore
+from ego_mcp.notion import NotionStore, generate_notion_from_cluster
 from ego_mcp.self_model import SelfModelStore
-from ego_mcp.types import Memory, MemorySearchResult
+from ego_mcp.types import Memory, MemorySearchResult, Notion
 from ego_mcp.workspace_sync import WorkspaceMemorySync
 
 chromadb = load_chromadb()
@@ -413,7 +414,7 @@ class TestDesireModulationQuestionForgetting:
         for item in store._data.get("question_log", []):
             if isinstance(item, dict) and item.get("id") == qid:
                 item["created_at"] = (
-                    datetime.now(timezone.utc) - timedelta(days=90)
+                    datetime.now(timezone.utc) - timedelta(days=125)
                 ).isoformat()
         store._save()
 
@@ -509,7 +510,7 @@ class TestIntrospect:
         for item in store._data.get("question_log", []):
             if isinstance(item, dict) and item.get("id") == qid:
                 item["created_at"] = (
-                    datetime.now(timezone.utc) - timedelta(days=60)
+                    datetime.now(timezone.utc) - timedelta(days=85)
                 ).isoformat()
         store._save()
 
@@ -548,7 +549,7 @@ class TestIntrospect:
         for item in store._data.get("question_log", []):
             if isinstance(item, dict) and item.get("id") == qid:
                 item["created_at"] = (
-                    datetime.now(timezone.utc) - timedelta(days=60)
+                    datetime.now(timezone.utc) - timedelta(days=85)
                 ).isoformat()
         store._save()
 
@@ -896,7 +897,7 @@ class TestRemember:
         assert saved.emotional_trace.arousal == pytest.approx(0.1)
 
     @pytest.mark.asyncio
-    async def test_remember_falls_back_for_unknown_emotion_label(
+    async def test_remember_rejects_an_unknown_emotion_label(
         self,
         config: EgoConfig,
         memory: MemoryStore,
@@ -904,21 +905,17 @@ class TestRemember:
         episodes: EpisodeStore,
         consolidation: ConsolidationEngine,
     ) -> None:
-        result = await _call(
-            "remember",
-            {"content": "Unknown emotion mapping fallback", "emotion": "bittersweet"},
-            config,
-            memory,
-            desire,
-            episodes,
-            consolidation,
-        )
-        memory_id = result.split("Saved (", 1)[1].split(").", 1)[0]
-        saved = await memory.get_by_id(memory_id)
-        assert saved is not None
-        assert saved.emotional_trace.intensity == pytest.approx(0.5)
-        assert saved.emotional_trace.valence == pytest.approx(0.0)
-        assert saved.emotional_trace.arousal == pytest.approx(0.5)
+        with pytest.raises(InvalidParameterError, match="bittersweet"):
+            await _call(
+                "remember",
+                {"content": "Unknown emotion label", "emotion": "bittersweet"},
+                config,
+                memory,
+                desire,
+                episodes,
+                consolidation,
+            )
+        assert memory.collection_count() == 0
 
     def test_emotion_defaults_include_common_negative_labels(self) -> None:
         from ego_mcp._server_surface_memory import EMOTION_DEFAULTS
@@ -1695,18 +1692,100 @@ class TestRecall:
 
 
 class TestToolLoggingPrivacy:
-    def test_recall_sanitize_handles_two_line_private_entry(self) -> None:
-        raw = (
-            "2 of ~10 memories (showing top matches):\n"
-            "1. [2d ago] secret private content should be masked\n"
-            "   emotion: moved(0.9) | importance: 4 | score: 0.82 | private\n"
-            "2. [3d ago] public content remains visible\n"
-            "   emotion: curious | importance: 3 | score: 0.40\n"
+    @pytest.mark.asyncio
+    async def test_no_tool_logs_private_text(
+        self,
+        config: EgoConfig,
+        memory: MemoryStore,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        # Every line, the tag and both ends carry the marker, so any excerpt,
+        # tail quote or keyword list taken from the memory contains it.
+        secret = "zqxsecret"
+        content = "\n".join(f"{secret} line {i} {secret}" for i in range(12))
+        monkeypatch.setattr("random.random", lambda: 0.0)
+        monkeypatch.setattr(
+            server_mod, "_truncate_for_log", lambda text: (text, False)
         )
-        sanitized = server_mod._sanitize_tool_output_for_logging("recall", None, raw)
-        assert "[REDACTED_PRIVATE_MEMORY]" in sanitized
-        assert "secret private content should be masked" not in sanitized
-        assert "public content remains visible" in sanitized
+        caplog.set_level(1)
+
+        async def call(name: str, **args: Any) -> str:
+            result = await server_mod.call_tool(name, args)
+            assert isinstance(result[0], TextContent)
+            return result[0].text
+
+        private: dict[str, Any] = {
+            "content": content,
+            "emotion": "excited",
+            "intensity": 0.9,
+            "category": "introspection",
+            "tags": [f"{secret}tag"],
+            "private": True,
+        }
+        await call("remember", **private, shared_with="Master")
+        memory_id = (await memory.list_recent(n=1))[0].id
+        duplicate = await call("remember", **private)
+        assert duplicate.startswith("Not saved")
+        await call("remember", content="public note", emotion="happy")
+        soon = (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat()
+        await call(
+            "remember", content=f"{secret} plan", emotion="hopeful",
+            private=True, anticipated_at=soon,
+        )
+
+        notions = server_mod._get_notion_store()
+        notion = generate_notion_from_cluster([Memory(id=memory_id, content=content)])
+        assert secret in notion.label
+        notion.confidence = 0.95
+        notion.reinforcement_count = 9
+        notion.related_notion_ids = ["notion_other"]
+        notions.save(notion)
+        notions.save(
+            Notion(
+                id="notion_other",
+                label="public",
+                confidence=0.9,
+                source_memory_ids=[memory_id],
+                related_notion_ids=[notion.id],
+            )
+        )
+        episode_id = (await server_mod._get_episodes().list_episodes())[0].id
+
+        responses = {
+            "wake_up": await call("wake_up"),
+            "attune": await call("attune"),
+            "introspect": await call("introspect"),
+            "network": await call("introspect", focus="network"),
+            "recall": await call("recall", context="line", n_results=5),
+            "explore_memory": await call("recall", mode="explore", seed=memory_id),
+            "explore_notion": await call("recall", mode="explore", seed="notion_other"),
+            "pause": await call("pause"),
+            "curate": await call("curate_notions", action="list"),
+            "episode": await call("get_episode", episode_id=episode_id),
+            "consolidate": await call("consolidate"),
+            "consider": await call("consider_them"),
+            "forget": await call("forget", memory_id=memory_id),
+        }
+
+        # The client still gets the text; only the log is redacted.
+        for name in responses.keys() - {"consolidate", "consider"}:
+            assert secret in responses[name], name
+        logged = "\n".join(str(record.__dict__) for record in caplog.records)
+        assert "public note" in logged
+        assert secret not in logged
+
+    @pytest.mark.asyncio
+    async def test_failed_lexical_search_does_not_log_the_query(
+        self, memory: MemoryStore, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        assert memory.lexical is not None and memory.lexical._conn is not None
+        memory.lexical._conn.execute("DROP TABLE memory_fts")
+
+        assert memory.lexical.search("zqxsecret text", limit=3) == []
+
+        assert "Lexical search failed" in caplog.text
+        assert "zqxsecret" not in caplog.text
 
     @pytest.mark.asyncio
     async def test_private_remember_masks_content_in_logs(

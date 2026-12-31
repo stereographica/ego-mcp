@@ -59,3 +59,18 @@ class TestGetEpisodes:
                 get_episodes()
         finally:
             rt._episodes_getter = original
+
+
+async def test_main_keeps_stdout_for_the_protocol(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import ego_mcp.server as server_mod
+
+    def stop() -> None:
+        raise RuntimeError("stop before serving")
+
+    monkeypatch.setattr(server_mod, "init_server", stop)
+    with pytest.raises(RuntimeError, match="stop before serving"):
+        await server_mod.main()
+
+    assert capsys.readouterr().out == ""

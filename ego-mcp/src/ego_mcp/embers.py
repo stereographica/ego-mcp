@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ego_mcp._log_privacy import mark_memory_text
 from ego_mcp.emergent_desires import emergent_desire_fragment
 from ego_mcp.types import Memory, Notion
 
@@ -35,7 +36,7 @@ def generate_embers(
             continue
         score = intensity  # recency_weight=1.0 (all recent)
         emotion = mem.emotional_trace.primary.value
-        text = f"...{emotion} about: {_snippet(mem.content)}"
+        text = f"...{emotion} about: {mark_memory_text(mem, _snippet(mem.content))}"
         candidates.append((score, text))
 
     # Active emergent desires

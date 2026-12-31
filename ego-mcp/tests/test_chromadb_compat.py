@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import typing
 from pathlib import Path
 
@@ -49,19 +50,10 @@ def test_init_server_uses_real_chromadb_client(tmp_path: Path) -> None:
     assert client.__class__.__module__.startswith("chromadb.")
 
 
-def test_local_chromadb_supports_ne_operator() -> None:
-    from ego_mcp.local_chromadb import Collection
-
-    collection = Collection(lambda docs: [[1.0] for _ in docs])
-    collection.add(
-        ids=["empty", "future"],
-        documents=["empty", "future"],
-        metadatas=[
-            {"anticipated_at": ""},
-            {"anticipated_at": "2026-07-10T00:00:00+00:00"},
-        ],
-    )
-
-    result = collection.get(where={"anticipated_at": {"$ne": ""}})
-
-    assert result["ids"] == ["future"]
+def test_load_chromadb_fails_instead_of_storing_in_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stand-in store would lose every memory when the process ends."""
+    monkeypatch.setitem(sys.modules, "chromadb", None)
+    with pytest.raises(RuntimeError, match="ChromaDB could not be loaded"):
+        load_chromadb()

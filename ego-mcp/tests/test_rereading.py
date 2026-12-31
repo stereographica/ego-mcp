@@ -98,28 +98,6 @@ def test_access_log_entries_are_normalized_to_strings() -> None:
     assert parsed[1] == {"at": "2026-09-01T10:00:00+09:00", "mood": "", "phase": ""}
 
 
-def test_local_chromadb_update_round_trips_access_log() -> None:
-    from ego_mcp.local_chromadb import Collection
-
-    collection = Collection(embedding_function=lambda docs: [[1.0, 0.0] for _ in docs])
-    collection.add(
-        ids=["mem_local"],
-        documents=["a memory"],
-        metadatas=[memory_to_chromadb(Memory(id="mem_local", content="a memory"))],
-    )
-    entries = [{"at": "2026-09-16T09:00:00+09:00", "mood": "calm", "phase": "morning"}]
-    collection.update(
-        ids=["mem_local"],
-        metadatas=[{"access_log": json.dumps(entries, ensure_ascii=False)}],
-    )
-
-    got = collection.get(ids=["mem_local"], include=["documents", "metadatas"])
-    restored = memory_from_chromadb(
-        "mem_local", got["documents"][0], got["metadatas"][0]
-    )
-    assert restored.access_log == entries
-
-
 # ---------------------------------------------------------------------------
 # S2: recording
 # ---------------------------------------------------------------------------
@@ -140,15 +118,26 @@ class _RecordingCollection:
         n_results: int,
         include: list[str],
         where: dict[str, Any] | None = None,
+        ids: list[str] | None = None,
     ) -> dict[str, list[list[Any]]]:
         del query_texts, where
         assert include == ["documents", "metadatas", "distances"]
-        selected = self.rows[:n_results]
+        selected = [row for row in self.rows if ids is None or row[0] in ids][:n_results]
         return {
             "ids": [[row[0] for row in selected]],
             "documents": [[row[1] for row in selected]],
             "metadatas": [[row[2] for row in selected]],
             "distances": [[row[3] for row in selected]],
+        }
+
+    def get(
+        self, *, include: list[str], where: dict[str, Any] | None = None
+    ) -> dict[str, list[Any]]:
+        del where
+        assert include == ["metadatas"]
+        return {
+            "ids": [row[0] for row in self.rows],
+            "metadatas": [row[2] for row in self.rows],
         }
 
     def update(self, *, ids: list[str], metadatas: list[dict[str, Any]]) -> None:

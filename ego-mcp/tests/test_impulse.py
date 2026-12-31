@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from ego_mcp.impulse import ImpulseManager
+from ego_mcp._memory_scoring import EMOTION_BOOST_MAP
+from ego_mcp.desire_catalog import default_desire_catalog
+from ego_mcp.impulse import _EMOTION_TO_DESIRE, _RESTFUL_EMOTIONS, ImpulseManager
 from ego_mcp.types import Emotion, EmotionalTrace, Memory
 
 
@@ -56,3 +58,12 @@ def test_register_proust_event_aggregates_multiple_pending_events() -> None:
     assert event["impulse_source_memory_ids"] == "mem_3,mem_4"
     assert event["impulse_boosted_desires"] == "information_hunger,resonance"
     assert event["impulse_boost_amounts"] == "0.15,0.15"
+
+
+def test_every_emotion_has_a_decided_impulse_and_boost() -> None:
+    assert set(_EMOTION_TO_DESIRE) | _RESTFUL_EMOTIONS == set(Emotion)
+    assert not set(_EMOTION_TO_DESIRE) & _RESTFUL_EMOTIONS
+    assert {desire for desire, _amount in _EMOTION_TO_DESIRE.values()} <= set(
+        default_desire_catalog().fixed_desires
+    )
+    assert set(EMOTION_BOOST_MAP) == {emotion.value for emotion in Emotion}

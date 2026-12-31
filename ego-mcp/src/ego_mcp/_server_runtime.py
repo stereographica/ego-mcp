@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextvars import ContextVar
+from functools import cache
 from pathlib import Path
 
 from ego_mcp.episode import EpisodeStore
@@ -18,12 +19,12 @@ def _workspace_sync_default() -> WorkspaceMemorySync | None:
 
 _workspace_sync_getter: Callable[[], WorkspaceMemorySync | None] = _workspace_sync_default
 _episodes_getter: Callable[[], EpisodeStore] | None = None
-_default_notion_store = NotionStore(Path("/tmp/ego-mcp-runtime-notions.json"))
 _default_impulse_manager = ImpulseManager()
 
 
+@cache
 def _notion_store_default() -> NotionStore:
-    return _default_notion_store
+    return NotionStore(Path("/tmp/ego-mcp-runtime-notions.json"))
 
 
 def _impulse_manager_default() -> ImpulseManager:

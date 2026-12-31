@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from typing import Any, cast
 
 from mcp.server import Server
@@ -11,6 +10,13 @@ from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
 import ego_mcp._server_handlers as _handlers
+from ego_mcp import __version__
+from ego_mcp._log_privacy import (
+    REDACTED_PRIVATE_MEMORY,
+    begin_private_tracking,
+    mark_private_text,
+    redact_private_text,
+)
 from ego_mcp._server_backend_handlers import (
     pop_tool_context as pop_backend_tool_context,
 )
@@ -32,13 +38,13 @@ from ego_mcp.impulse import ImpulseManager
 from ego_mcp.interoception import get_body_state
 from ego_mcp.memory import MemoryStore, calculate_time_decay
 from ego_mcp.migrations import run_migrations
-from ego_mcp.notion import NotionStore
+from ego_mcp.notion import NotionStore, short_label
 from ego_mcp.types import Memory
 from ego_mcp.workspace_sync import WorkspaceMemorySync
 
 logger = logging.getLogger(__name__)
 
-server = Server("ego-mcp")
+server = Server("ego-mcp", version=__version__)
 
 # --- Global state (initialized in main()) ---
 _config: EgoConfig | None = None
@@ -258,31 +264,33 @@ def _sanitize_tool_args_for_logging(
         content = safe_args.get("content")
         if isinstance(content, str):
             safe_args["content_length"] = len(content)
-        safe_args["content"] = "[REDACTED_PRIVATE_MEMORY]"
+        safe_args["content"] = REDACTED_PRIVATE_MEMORY
         for key in ("secondary", "body_state", "tags", "anticipated_at"):
             if key in safe_args:
                 safe_args[key] = "[REDACTED_PRIVATE_FIELD]"
     return safe_args
 
 
-def _sanitize_tool_output_for_logging(
-    name: str, args: dict[str, Any] | None, output: str
-) -> str:
-    """Mask sensitive values before writing tool output to logs."""
-    del args
-    if name != "recall":
-        return output
+def _mark_private_notion_labels(memory: MemoryStore, output: str) -> None:
+    """Mark the labels in ``output`` that were built from private memories.
 
-    lines = output.splitlines()
-    for idx, line in enumerate(lines[:-1]):
-        if not re.match(r"^[0-9]+\. \[[^\]]+\] ", line):
+    A label can quote a source memory. Stored labels do not say which one, so
+    any private source makes the label private for logging.
+    """
+    if _notions is None:
+        return
+    for notion in _notions.list_all():
+        shown = {notion.label, short_label(notion.label)}
+        if not any(text and text in output for text in shown):
             continue
-        if "private" not in lines[idx + 1]:
-            continue
-        prefix, _sep, _rest = line.partition("] ")
-        if _sep:
-            lines[idx] = f"{prefix}] [REDACTED_PRIVATE_MEMORY]"
-    return "\n".join(lines)
+        try:
+            is_private = bool(memory.private_ids(notion.source_memory_ids))
+        except Exception:
+            logger.warning("Could not check notion sources; label not logged")
+            is_private = True
+        if is_private:
+            for text in shown:
+                mark_private_text(text)
 
 
 def _tool_log_context() -> dict[str, str]:
@@ -338,11 +346,15 @@ async def _completion_log_context(
     if name == "wake_up":
         try:
             relationship_store = _relationship_store(config)
-            relationship = relationship_store.get(config.companion_name)
+            person_id = (
+                relationship_store.resolve_person(config.companion_name)
+                or config.companion_name
+            )
+            relationship = relationship_store.get(person_id)
             extra["trust_level"] = float(relationship.trust_level)
             extra["total_interactions"] = relationship.total_interactions
             extra["shared_episodes_count"] = len(relationship.shared_episode_ids)
-            extra["person_id"] = config.companion_name
+            extra["person_id"] = person_id
         except Exception:
             logger.debug("Skipped relationship telemetry snapshot", exc_info=True)
     if name == "attune" and desire is not None and "desire_levels" not in tool_metadata:
@@ -355,6 +367,7 @@ async def _completion_log_context(
 async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
     """Dispatch tool calls."""
     reset_tool_metadata()
+    begin_private_tracking()
     safe_args = _sanitize_tool_args_for_logging(name, arguments)
     log_context = _tool_log_context()
     logger.info(
@@ -379,8 +392,8 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
         )
         raise
 
-    safe_output = _sanitize_tool_output_for_logging(name, arguments, text)
-    output_excerpt, output_truncated = _truncate_for_log(safe_output)
+    _mark_private_notion_labels(memory, text)
+    output_excerpt, output_truncated = _truncate_for_log(redact_private_text(text))
     tool_metadata = get_tool_metadata()
     if name == "recall" and bool(tool_metadata.get("proust_triggered")):
         memory_id = tool_metadata.get("proust_memory_id")
@@ -537,7 +550,8 @@ def init_server(config: EgoConfig | None = None) -> None:
 
     _desire = DesireEngine.from_data_dir(config.data_dir)
     _signal_cache = SignalEmbeddingCache(
-        config.data_dir / "cache" / "signal_embeddings.json"
+        config.data_dir / "cache" / "signal_embeddings.json",
+        model=f"{config.embedding_provider}:{config.embedding_model}",
     )
 
     client = _memory.get_client()
@@ -562,7 +576,8 @@ def init_server(config: EgoConfig | None = None) -> None:
 
 async def main() -> None:
     """Start the ego-mcp server."""
-    print("Starting ego-mcp server...")
+    # stdout carries the JSON-RPC stream, so nothing else may be written to it.
+    logger.info("Starting ego-mcp server")
     init_server()
     async with stdio_server() as (read_stream, write_stream):
         initialization_options = server.create_initialization_options()

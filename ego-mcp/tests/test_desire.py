@@ -1211,3 +1211,23 @@ class TestImplicitEmergentSatisfactionCatalog:
         cascade = catalog.fixed_desires["curiosity"].implicit_emergent_satisfaction
         assert cascade["grasp_something"] == 0.5
         assert cascade["feel_safe"] == 1.0
+
+
+def test_implicit_satisfaction_does_not_undo_a_deeper_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr("ego_mcp.timezone_utils.now", lambda: now)
+    deep = DesireEngine(tmp_path / "deep" / "state.json")
+    both = DesireEngine(tmp_path / "both" / "state.json")
+    for engine in (deep, both):
+        engine.satisfy("curiosity", quality=1.0)
+    monkeypatch.setattr("ego_mcp.timezone_utils.now", lambda: now + timedelta(hours=1))
+    both.satisfy("curiosity", quality=0.1)
+    for hours in range(2, 60, 3):
+        later = now + timedelta(hours=hours)
+        monkeypatch.setattr("ego_mcp.timezone_utils.now", lambda at=later: at)
+        assert (
+            both.compute_levels()["curiosity"]
+            <= deep.compute_levels()["curiosity"] + 0.01
+        )

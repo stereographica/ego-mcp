@@ -323,15 +323,28 @@ class TestSignalEmbeddingCache:
 class TestComputeFingerprint:
     def test_deterministic(self) -> None:
         catalog = _make_catalog({"d1": ["a", "b"], "d2": ["c"]})
-        assert _compute_fingerprint(catalog) == _compute_fingerprint(catalog)
+        assert _compute_fingerprint(catalog, "m") == _compute_fingerprint(catalog, "m")
 
     def test_order_independent(self) -> None:
         """Fingerprint should be the same regardless of dict insertion order."""
         cat1 = _make_catalog({"a": ["x", "y"], "b": ["z"]})
         cat2 = _make_catalog({"b": ["z"], "a": ["y", "x"]})
-        assert _compute_fingerprint(cat1) == _compute_fingerprint(cat2)
+        assert _compute_fingerprint(cat1, "m") == _compute_fingerprint(cat2, "m")
 
     def test_different_signals_different_fingerprint(self) -> None:
         cat1 = _make_catalog({"d1": ["signal_a"]})
         cat2 = _make_catalog({"d1": ["signal_b"]})
-        assert _compute_fingerprint(cat1) != _compute_fingerprint(cat2)
+        assert _compute_fingerprint(cat1, "m") != _compute_fingerprint(cat2, "m")
+
+
+def test_signal_cache_is_not_shared_between_models(tmp_path: Path) -> None:
+    """Vectors of another model may even have the same length."""
+    path = tmp_path / "cache.json"
+    catalog = _make_catalog({"d1": ["sig1"]})
+    SignalEmbeddingCache(path, model="gemini:a").get(catalog, lambda _t: [[1.0, 0.0]])
+
+    _signals, vectors = SignalEmbeddingCache(path, model="openai:b").get(
+        catalog, lambda _t: [[0.0, 1.0]]
+    )
+
+    assert vectors == [[0.0, 1.0]]

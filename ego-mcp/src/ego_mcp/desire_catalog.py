@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from ego_mcp._json_files import atomic_write_json
+
 BUILTIN_FIXED_DESIRES: dict[str, dict[str, Any]] = {
     "information_hunger": {
         "satisfaction_hours": 12.0,
@@ -391,16 +393,28 @@ def ensure_default_desire_catalog_file(path: Path) -> None:
     if path.exists():
         return
     payload = default_desire_catalog().model_dump(mode="json", exclude_none=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
+    atomic_write_json(path, payload)
 
 
-def load_desire_catalog(path: Path) -> DesireCatalog:
-    """Load and validate a desire catalog JSON file."""
+def load_desire_catalog_payload(path: Path) -> dict[str, Any]:
+    """Load the raw catalog object; raise a readable error if it is unreadable."""
+    payload = _read_catalog(path)
+    if not isinstance(payload, dict):
+        raise DesireConfigurationError(
+            f"Invalid desire catalog at {path}: root must be an object"
+        )
+    return payload
+
+
+def _read_catalog(path: Path) -> Any:
     ensure_default_desire_catalog_file(path)
     try:
         with open(path, encoding="utf-8") as f:
-            payload = json.load(f)
+            return json.load(f)
+    except UnicodeDecodeError as exc:
+        raise DesireConfigurationError(
+            f"Invalid desire catalog at {path}: not valid UTF-8 ({exc})"
+        ) from exc
     except json.JSONDecodeError as exc:
         raise format_catalog_validation_error(path, exc) from exc
     except OSError as exc:
@@ -408,6 +422,10 @@ def load_desire_catalog(path: Path) -> DesireCatalog:
             f"Failed to read desire catalog at {path}: {exc}"
         ) from exc
 
+
+def load_desire_catalog(path: Path) -> DesireCatalog:
+    """Load and validate a desire catalog JSON file."""
+    payload = _read_catalog(path)
     try:
         return DesireCatalog.model_validate(payload)
     except ValidationError as exc:

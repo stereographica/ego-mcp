@@ -22,7 +22,7 @@ def up(data_dir: Path) -> None:
     try:
         with open(legacy_path, encoding="utf-8") as f:
             payload = json.load(f)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return
 
     if not isinstance(payload, dict):

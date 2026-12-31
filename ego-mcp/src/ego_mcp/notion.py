@@ -2,24 +2,27 @@
 
 from __future__ import annotations
 
-import json
 import math
 import re
 import uuid
 from collections import Counter, deque
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
 from ego_mcp import timezone_utils
+from ego_mcp._json_files import atomic_write_json, load_json_object
+from ego_mcp._log_privacy import mark_memory_text, mark_shortened
 from ego_mcp.types import Emotion, Memory, MetaField, Notion
 
 _PLACEHOLDER_NOTION_LABEL = re.compile(r"^untitled\s*\([^)]+\)$", re.IGNORECASE)
 _TITLE_SEPARATOR = re.compile(r"[.!?。！？\n]+")
 _WHITESPACE = re.compile(r"\s+")
 _MAX_CONTENT_LABEL_LENGTH = 48
+# Same share at which two notions count as duplicates.
+_SAME_GROUND_RATIO = 0.6
 
 
 def _now_iso() -> str:
@@ -131,26 +134,21 @@ class NotionStore:
 
     def __init__(self, path: Path) -> None:
         self._path = path
+        self._deleted_path = path.with_name(f"{path.stem}_deleted.json")
         self._data: dict[str, dict[str, Any]] = {}
         self._load()
 
     def _load(self) -> None:
-        if not self._path.exists():
-            self._data = {}
-            return
-        try:
-            parsed = json.loads(self._path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            self._data = {}
-            return
-        self._data = parsed if isinstance(parsed, dict) else {}
+        self._data = load_json_object(self._path) or {}
+        now = _now_iso()
+        for payload in self._data.values():
+            # Written before last_decayed existed: the stored confidence already
+            # includes past decay, so only time from here on may count.
+            if isinstance(payload, dict):
+                payload.setdefault("last_decayed", now)
 
     def _save(self) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(self._data, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        atomic_write_json(self._path, self._data)
 
     @staticmethod
     def _to_payload(notion: Notion) -> dict[str, Any]:
@@ -176,6 +174,7 @@ class NotionStore:
             tags=list(payload.get("tags", [])),
             created=str(payload.get("created", "")),
             last_reinforced=str(payload.get("last_reinforced", "")),
+            last_decayed=str(payload.get("last_decayed", "")),
             related_notion_ids=list(payload.get("related_notion_ids", [])),
             reinforcement_count=int(payload.get("reinforcement_count", 0)),
             person_id=str(payload.get("person_id", "")),
@@ -203,7 +202,9 @@ class NotionStore:
         for payload in self._data.values():
             if isinstance(payload, dict):
                 notions.append(self._from_payload(payload))
-        notions.sort(key=lambda notion: notion.created, reverse=True)
+        notions.sort(
+            key=lambda notion: timezone_utils.sort_key(notion.created), reverse=True
+        )
         return notions
 
     def update(self, notion_id: str, **kwargs: Any) -> Notion | None:
@@ -223,12 +224,53 @@ class NotionStore:
         self._save()
         return notion
 
-    def delete(self, notion_id: str) -> bool:
+    def delete(self, notion_id: str, *, remember: bool = True) -> bool:
+        """Delete a notion.
+
+        ``remember`` keeps consolidate from building it again out of the same
+        memories; a notion that lives on inside another one does not need that.
+        """
         if notion_id not in self._data:
             return False
-        del self._data[notion_id]
+        payload = self._data.pop(notion_id)
+        sources = payload.get("source_memory_ids") if isinstance(payload, dict) else None
+        if remember and sources:
+            self._remember_deleted(list(sources))
         self._save()
         return True
+
+    def _deleted_clusters(self) -> list[list[str]]:
+        clusters = (load_json_object(self._deleted_path) or {}).get("clusters", [])
+        if not isinstance(clusters, list):
+            return []
+        return [cluster for cluster in clusters if isinstance(cluster, list)]
+
+    def _remember_deleted(self, memory_ids: list[str]) -> None:
+        clusters = [*self._deleted_clusters(), sorted(set(memory_ids))]
+        atomic_write_json(self._deleted_path, {"clusters": clusters})
+
+    def was_deleted(self, memory_ids: Iterable[str]) -> bool:
+        """Whether a notion resting on mostly the same memories was deleted.
+
+        Clusters shrink and grow by a memory or two between runs, so an exact
+        comparison would bring the notion back under a new id.
+        """
+        cluster = set(memory_ids)
+        return any(
+            len(cluster.intersection(deleted)) >= _SAME_GROUND_RATIO * len(cluster)
+            for deleted in self._deleted_clusters()
+        )
+
+    def remove_source(self, memory_id: str) -> None:
+        """Drop a deleted memory from the sources of every notion."""
+        for notion in self.list_all():
+            if memory_id in notion.source_memory_ids:
+                self.update(
+                    notion.id,
+                    source_memory_ids=[
+                        source for source in notion.source_memory_ids if source != memory_id
+                    ],
+                )
 
     def search_by_tags(self, tags: list[str], min_match: int = 1) -> list[Notion]:
         wanted = {tag.strip() for tag in tags if isinstance(tag, str) and tag.strip()}
@@ -430,18 +472,23 @@ def apply_time_decay(
         effective_half_life = (
             conviction_half_life_days if is_conviction(notion) else half_life_days
         )
-        days_since_reinforced = max(
-            0.0, (now - last_reinforced_at).total_seconds() / 86400
-        )
+        # The stored confidence already reflects decay up to last_decayed.
+        last_decayed_at = _parse_iso_datetime(notion.last_decayed)
+        decay_from = max(last_reinforced_at, last_decayed_at or last_reinforced_at)
+        elapsed_days = max(0.0, (now - decay_from).total_seconds() / 86400)
         decayed_confidence = notion.confidence * math.pow(
-            0.5, days_since_reinforced / effective_half_life
+            0.5, elapsed_days / effective_half_life
         )
         if decayed_confidence < prune_threshold:
             if store.delete(notion.id):
                 outcomes.append((notion.id, "pruned"))
             continue
         if decayed_confidence < notion.confidence:
-            updated = store.update(notion.id, confidence=decayed_confidence)
+            updated = store.update(
+                notion.id,
+                confidence=decayed_confidence,
+                last_decayed=now.isoformat(),
+            )
             if updated is not None:
                 outcomes.append((notion.id, "decayed"))
     return outcomes
@@ -518,7 +565,7 @@ def merge_notions(
     keep = store.get_by_id(keep_id)
     absorb = store.get_by_id(absorb_id)
     if keep is None or absorb is None or keep.id == absorb.id:
-        return keep
+        return None
 
     merged_person_id = person_id
     if merged_person_id is None:
@@ -550,7 +597,7 @@ def merge_notions(
     )
     if merged is None:
         return None
-    if not store.delete(absorb.id):
+    if not store.delete(absorb.id, remember=False):
         return merged
 
     for notion in store.list_all():
@@ -831,6 +878,11 @@ class GraphNeighborhood:
     truncated: bool = False
 
 
+def short_label(label: str) -> str:
+    """Label as shown inside an edge reference."""
+    return label[:27] + "..." if len(label) > 30 else label
+
+
 def _notion_to_graph_node(notion: Notion, depth: int) -> GraphNode:
     return GraphNode(
         id=notion.id,
@@ -848,6 +900,7 @@ def _memory_to_graph_node(memory: Memory, depth: int) -> GraphNode:
     content = " ".join(memory.content.split()).strip()
     if len(content) > 80:
         content = content[:77] + "..."
+    mark_memory_text(memory, content)
     return GraphNode(
         id=memory.id,
         node_type="memory",
@@ -1034,8 +1087,7 @@ def format_neighborhood(neighborhood: GraphNeighborhood) -> str:
                     via = ""
                     if edge.source_id != neighborhood.seed_id and edge.source_id in source_labels:
                         src_label = source_labels[edge.source_id]
-                        if len(src_label) > 30:
-                            src_label = src_label[:27] + "..."
+                        src_label = mark_shortened(src_label, short_label(src_label))
                         via = f' (via "{src_label}")'
                     edge_label = f" ({edge.label})" if edge.label else ""
                     lines.append(f"    <- {edge.edge_type}{edge_label}{via}")

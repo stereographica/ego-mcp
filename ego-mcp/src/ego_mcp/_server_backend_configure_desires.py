@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
+from ego_mcp._json_files import atomic_write_json
 from ego_mcp.desire_catalog import (
     DesireConfigurationError,
-    ensure_default_desire_catalog_file,
     load_desire_catalog,
+    load_desire_catalog_payload,
 )
 from ego_mcp.emergent_desires import EMERGENT_DESIRE_BY_ID
 
@@ -20,7 +20,10 @@ def _handle_configure_desires(
 ) -> str:
     """View or configure desire settings."""
     path = Path(catalog_path)
-    payload = _load_catalog_payload(path)
+    try:
+        payload = load_desire_catalog_payload(path)
+    except DesireConfigurationError as exc:
+        return f"{exc}\nThe file was left as it is. Fix it by hand, then retry."
     action = str(args.get("action", "")).strip()
     catalog_error: str | None = None
     try:
@@ -74,15 +77,6 @@ def _handle_configure_desires(
         f"Unknown action: {action}. "
         "Use check, show, set_sentence, set_signals, or set_emergent_satisfaction."
     )
-
-
-def _load_catalog_payload(path: Path) -> dict[str, Any]:
-    ensure_default_desire_catalog_file(path)
-    with open(path, encoding="utf-8") as f:
-        payload = json.load(f)
-    if not isinstance(payload, dict):
-        raise DesireConfigurationError(f"Invalid desire catalog at {path}: root must be an object")
-    return payload
 
 
 def _fixed_desire_payloads(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -236,10 +230,7 @@ def _set_emergent_satisfaction(
 
 
 def _write_payload(path: Path, payload: dict[str, Any]) -> None:
-    path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    atomic_write_json(path, payload)
 
 
 def _write_result(path: Path, success_message: str) -> str:

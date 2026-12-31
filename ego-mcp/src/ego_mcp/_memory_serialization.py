@@ -16,6 +16,34 @@ from ego_mcp.types import (
 )
 
 
+def join_names(names: list[str]) -> str:
+    """Encode free-text names as one metadata string.
+
+    Comma-separated, as it always was, unless that could not be split again.
+    """
+    joined = ",".join(names)
+    return joined if split_names(joined) == names else json.dumps(names, ensure_ascii=False)
+
+
+def split_names(raw: object) -> list[str]:
+    """Decode a string written by :func:`join_names`."""
+    if not isinstance(raw, str):
+        return []
+    if raw.startswith("["):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, list):
+            return [str(name) for name in parsed]
+    return [name for name in raw.split(",") if name]
+
+
+def is_private_metadata(metadata: dict[str, Any]) -> bool:
+    """Return whether stored metadata marks a memory as private."""
+    return metadata.get("is_private", False) in (True, 1, "1", "true", "True")
+
+
 def memory_to_chromadb(memory: Memory) -> dict[str, Any]:
     """Serialize Memory metadata for ChromaDB persistence."""
     body_state = memory.emotional_trace.body_state
@@ -33,12 +61,12 @@ def memory_to_chromadb(memory: Memory) -> dict[str, Any]:
             if body_state is not None
             else ""
         ),
-        "tags": ",".join(memory.tags),
+        "tags": join_names(memory.tags),
         "linked_ids": links_to_json(memory.linked_ids),
         "is_private": bool(memory.is_private),
         "access_count": int(memory.access_count),
         "last_accessed": memory.last_accessed,
-        "involved_person_ids": ",".join(memory.involved_person_ids),
+        "involved_person_ids": join_names(memory.involved_person_ids),
         "anticipated_at": memory.anticipated_at or "",
         "anticipation_surfaced": bool(memory.anticipation_surfaced),
         "access_log": access_log_to_json(memory.access_log),
@@ -136,8 +164,7 @@ def memory_from_chromadb(
         except (json.JSONDecodeError, TypeError):
             body_state = None
 
-    private_raw = metadata.get("is_private", False)
-    is_private = private_raw in (True, 1, "1", "true", "True")
+    is_private = is_private_metadata(metadata)
     surfaced_raw = metadata.get("anticipation_surfaced", False)
     anticipation_surfaced = surfaced_raw in (True, 1, "1", "true", "True")
 
@@ -155,14 +182,12 @@ def memory_from_chromadb(
         ),
         importance=int(metadata.get("importance", 3)),
         category=category,
-        tags=metadata.get("tags", "").split(",") if metadata.get("tags") else [],
+        tags=split_names(metadata.get("tags")),
         linked_ids=linked_ids,
         is_private=is_private,
         access_count=int(metadata.get("access_count", 0)),
         last_accessed=str(metadata.get("last_accessed", "")),
-        involved_person_ids=[
-            pid for pid in (metadata.get("involved_person_ids", "") or "").split(",") if pid
-        ],
+        involved_person_ids=split_names(metadata.get("involved_person_ids")),
         anticipated_at=str(metadata.get("anticipated_at", "") or ""),
         anticipation_surfaced=anticipation_surfaced,
         access_log=access_log_from_json(metadata.get("access_log", "")),

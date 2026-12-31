@@ -885,3 +885,26 @@ class TestEmergentCascadeDefaultsMigration:
 
         # No backup is created if no writes were performed.
         assert not self._backup_path(tmp_path).exists()
+
+
+@pytest.mark.parametrize("content", [b"{broken", b"\xff\xfe", b"[]", b""])
+def test_unreadable_files_do_not_stop_the_server_from_starting(
+    tmp_path: Path, content: bytes
+) -> None:
+    for name in (
+        "desires.json",
+        "desire_state.json",
+        "notions.json",
+        "settings/desires.json",
+        "relationships/models.json",
+        "migration_state.json",
+    ):
+        path = tmp_path / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(content)
+
+    applied = migrations_mod.run_migrations(tmp_path)
+
+    assert len(applied) == 8
+    kept = [path.read_bytes() for path in tmp_path.glob("desires.json*")]
+    assert kept == [content]

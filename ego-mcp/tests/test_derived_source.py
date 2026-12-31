@@ -397,8 +397,7 @@ def test_generic_collection_error_is_retried_then_raises(
 def test_collection_error_without_get_collection_raises(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The local_chromadb fallback has no get_collection at all; an empty
-    # in-memory store must not pass for the real one.
+    # A module without get_collection must not pass for an empty store.
     class _NoGetCollection:
         def PersistentClient(self, path: str) -> object:  # noqa: N802
             return object()

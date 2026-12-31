@@ -49,7 +49,6 @@ extend-ignore = ["I"]
 [tool.coverage.run]
 omit = [
     "src/ego_mcp/__main__.py",
-    "src/ego_mcp/local_chromadb.py",
 ]
 
 [tool.isort]

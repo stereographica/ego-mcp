@@ -9,13 +9,15 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ego_mcp import timezone_utils
-from ego_mcp._memory_serialization import memory_to_chromadb
+from ego_mcp._log_privacy import mark_private_text
+from ego_mcp._memory_serialization import join_names
 from ego_mcp._server_context import _derived_reader, _relationship_store
 from ego_mcp._server_emotion_formatting import (
+    _quote_memory,
     _relative_time,
-    _truncate_for_quote,
 )
 from ego_mcp._server_runtime import (
+    get_episodes,
     get_notion_store,
     get_workspace_sync,
     update_tool_metadata,
@@ -50,9 +52,10 @@ from ego_mcp.scaffolds import (
     compose_response,
 )
 from ego_mcp.self_model import SelfModelStore, _clamp_question_importance
-from ego_mcp.types import Memory, MetaField
+from ego_mcp.types import LinkType, Memory, MetaField
 
 logger = logging.getLogger(__name__)
+_MAX_BACKFILL_PER_RUN = 50
 
 #: Unlinked co-retrieval pairs offered in one consolidate response (P1 D3).
 CO_RETRIEVAL_PRESENT_MAX = 3
@@ -215,6 +218,37 @@ def _load_person_memory_ids(memory: MemoryStore) -> dict[str, set[str]]:
     return person_memory_ids
 
 
+def _backfill_involved_persons(
+    memory: MemoryStore, person_memory_ids: dict[str, set[str]]
+) -> int:
+    """Fill involved_person_ids of shared memories that lack it, a batch per run."""
+    persons_by_memory: dict[str, set[str]] = {}
+    for person_id, memory_ids in person_memory_ids.items():
+        for memory_id in memory_ids:
+            persons_by_memory.setdefault(memory_id, set()).add(person_id)
+    if not persons_by_memory:
+        return 0
+
+    collection = memory._ensure_connected()
+    stored = collection.get(ids=sorted(persons_by_memory), include=["metadatas"])
+    # Skip the filled ones before cutting the batch, so every run makes progress.
+    pending = [
+        memory_id
+        for memory_id, metadata in zip(stored["ids"], stored["metadatas"])
+        if not metadata.get("involved_person_ids")
+    ][:_MAX_BACKFILL_PER_RUN]
+    if not pending:
+        return 0
+    collection.update(
+        ids=pending,
+        metadatas=[
+            {"involved_person_ids": join_names(sorted(persons_by_memory[memory_id]))}
+            for memory_id in pending
+        ],
+    )
+    return len(pending)
+
+
 def _coretrieval_pair(item: dict[str, Any]) -> tuple[str, str] | None:
     """Return the two memory ids of a co-retrieval item, or ``None`` if malformed."""
     if not isinstance(item.get("key"), str) or not item["key"]:
@@ -273,6 +307,8 @@ async def _handle_consolidate(
             normalized_cluster = tuple(sorted(cluster))
             if normalized_cluster in existing_clusters:
                 continue
+            if notion_store.was_deleted(normalized_cluster):
+                continue
             cluster_memories = [
                 loaded
                 for memory_id in normalized_cluster
@@ -324,28 +360,13 @@ async def _handle_consolidate(
                     created_notion_confidences[keep.id] = keep.confidence
         notion_links_created = notion_store.auto_link_notions()
     # Person backfill: fill involved_person_ids for memories linked via shared_episode_ids
-    _backfilled_count = 0
     try:
-        _person_mem_ids = _load_person_memory_ids(memory)
-        _mem_to_persons: dict[str, set[str]] = {}
-        for _pid, _mids in _person_mem_ids.items():
-            for _mid in _mids:
-                _mem_to_persons.setdefault(_mid, set()).add(_pid)
-        _MAX_BACKFILL_PER_RUN = 50
-        _backfilled = 0
-        for _mid, _pids in list(_mem_to_persons.items())[:_MAX_BACKFILL_PER_RUN]:
-            _mem = await memory.get_by_id(_mid)
-            if _mem is not None and not _mem.involved_person_ids:
-                _mem.involved_person_ids = sorted(_pids)
-                try:
-                    _col = memory.get_client().get_or_create_collection(name="ego_memories")
-                    _col.update(ids=[_mem.id], metadatas=[memory_to_chromadb(_mem)])
-                except Exception:
-                    pass
-                _backfilled += 1
-        _backfilled_count = _backfilled
+        _backfilled_count = _backfill_involved_persons(
+            memory, _load_person_memory_ids(memory)
+        )
     except Exception:
-        pass
+        logger.warning("Person backfill failed", exc_info=True)
+        _backfilled_count = 0
 
     # Dead link detection (skip if workspace_dir is not configured)
     dead_links: list[DeadLink] = []
@@ -499,8 +520,8 @@ async def _handle_consolidate(
         # Before the merge block on purpose: merge asks "is this the same thing",
         # co-retrieval asks "is there a relation" — two different questions (P1 D3).
         coretrieval_lines = [
-            f'- [{first.id}] "{_truncate_for_quote(first.content, 60)}" <-> '
-            f'[{second.id}] "{_truncate_for_quote(second.content, 60)}"'
+            f'- [{first.id}] "{_quote_memory(first, 60)}" <-> '
+            f'[{second.id}] "{_quote_memory(second, 60)}"'
             for first, second, _key in coretrieval_presented
         ]
         base += (
@@ -527,6 +548,18 @@ async def _handle_consolidate(
     return "\n".join(lines)
 
 
+async def _drop_references(deleted: Memory) -> None:
+    """Remove what notions and episodes still hold of a forgotten memory."""
+    try:
+        get_notion_store().remove_source(deleted.id)
+    except Exception:
+        logger.warning("Notion cleanup after forget failed", exc_info=True)
+    try:
+        await get_episodes().forget_text(deleted)
+    except Exception:
+        logger.warning("Episode cleanup after forget failed", exc_info=True)
+
+
 async def _handle_forget(memory: MemoryStore, args: dict[str, Any]) -> str:
     """Delete a memory by ID and report a short summary for confirmation."""
     memory_id = args["memory_id"]
@@ -540,14 +573,16 @@ async def _handle_forget(memory: MemoryStore, args: dict[str, Any]) -> str:
     sync_note = ""
     if sync is not None and not deleted.is_private:
         try:
-            removed = sync.remove_memory(memory_id)
+            removed = sync.remove_memory(memory_id, deleted.content)
             if removed:
                 sync_note = "\nWorkspace sync: removed matching entries from memory logs."
         except OSError as exc:
             logger.warning("Workspace memory removal failed: %s", exc)
 
+    await _drop_references(deleted)
+
     age = _call_relative_time(deleted.timestamp)
-    snippet = _truncate_for_quote(deleted.content, limit=120)
+    snippet = _quote_memory(deleted, 120)
     data = (
         f"Forgot {deleted.id} [{age}]\n"
         f"{snippet}\n"
@@ -563,6 +598,11 @@ async def _handle_link_memories(memory: MemoryStore, args: dict[str, Any]) -> st
     source_id = args["source_id"]
     target_id = args["target_id"]
     link_type = args.get("link_type", "related")
+    valid_types = [item.value for item in LinkType]
+    if link_type not in valid_types:
+        return f"Unknown link type: {link_type}. Use one of: {', '.join(valid_types)}."
+    if source_id == target_id:
+        return f"Cannot link {source_id} to itself."
     created = await memory.link_memories(source_id, target_id, link_type)
     if created:
         return f"Linked {source_id} ↔ {target_id} (type: {link_type})"
@@ -809,6 +849,11 @@ def _handle_curate_notions(
         merge_into = str(args.get("merge_into", "")).strip()
         if not merge_into:
             return _compose("merge_into is required for merge.")
+        if merge_into == notion_id:
+            return _compose(f"Cannot merge {notion_id} into itself.")
+        for required_id in (notion_id, merge_into):
+            if notion_store.get_by_id(required_id) is None:
+                return _compose(f"Notion not found: {required_id}")
         person_value = args.get("person")
         person: str | None = None
         if isinstance(person_value, str):
@@ -1008,6 +1053,9 @@ async def _handle_get_episode(
             continue
         valid_memory_ids.append(memory_id)
 
+    if memory.private_ids(ep.memory_ids):
+        # A shared episode's summary opens with the text of its memory.
+        mark_private_text(ep.summary)
     lines = [
         f"Episode: {ep.id}",
         f"Summary: {ep.summary}",

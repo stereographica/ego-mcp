@@ -4,11 +4,8 @@ from __future__ import annotations
 
 import collections.abc
 import inspect
-import logging
 import typing
 from types import ModuleType
-
-logger = logging.getLogger(__name__)
 
 
 def ensure_typing_bytestring_compat() -> None:
@@ -51,17 +48,15 @@ def ensure_chromadb_pydantic_compat() -> None:
 
 
 def load_chromadb() -> ModuleType:
-    """Load ChromaDB module with a local fallback on import failure."""
+    """Load ChromaDB, or fail: without it nothing remembered would be kept."""
     ensure_typing_bytestring_compat()
     ensure_chromadb_pydantic_compat()
     try:
         import chromadb
-
-        return chromadb
-    except Exception as e:
-        logger.warning(
-            "Falling back to local_chromadb due to ChromaDB import error: %s", e
-        )
-        from ego_mcp import local_chromadb
-
-        return local_chromadb
+    except Exception as exc:
+        raise RuntimeError(
+            f"ChromaDB could not be loaded ({type(exc).__name__}: {exc}). "
+            "ego-mcp stores memories in it and cannot run without it. "
+            "Reinstall the dependencies with `uv sync`."
+        ) from exc
+    return chromadb

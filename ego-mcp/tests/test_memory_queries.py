@@ -102,11 +102,14 @@ class _AdvancedCollection:
         n_results: int,
         include: list[str],
         where: dict[str, Any] | None = None,
+        ids: list[str] | None = None,
     ) -> dict[str, list[list[Any]]]:
         del query_texts
         assert include == ["documents", "metadatas", "distances"]
         selected = [
-            row for row in self.rows if self._matches_where(row[2], where)
+            row
+            for row in self.rows
+            if self._matches_where(row[2], where) and (ids is None or row[0] in ids)
         ][:n_results]
         return {
             "ids": [[row[0] for row in selected]],
@@ -134,11 +137,16 @@ class _AdvancedCollection:
     def get(
         self,
         *,
-        ids: list[str],
         include: list[str],
+        ids: list[str] | None = None,
+        where: dict[str, Any] | None = None,
     ) -> dict[str, list[Any]]:
-        assert include in (["documents", "metadatas"], ["embeddings"])
-        found = [row for row in self.rows if row[0] in ids]
+        assert include in (["documents", "metadatas"], ["embeddings"], ["metadatas"])
+        found = [
+            row
+            for row in self.rows
+            if self._matches_where(row[2], where) and (ids is None or row[0] in ids)
+        ]
         payload: dict[str, list[Any]] = {"ids": [row[0] for row in found]}
         if include == ["embeddings"]:
             payload["embeddings"] = [[float(index), 0.0, 0.0] for index, _row in enumerate(found)]
@@ -791,10 +799,13 @@ class _HybridCollection:
         n_results: int,
         include: list[str],
         where: dict[str, Any] | None = None,
+        ids: list[str] | None = None,
     ) -> dict[str, list[list[Any]]]:
         del query_texts, where
         assert include == ["documents", "metadatas", "distances"]
-        selected = self._semantic_rows[:n_results]
+        selected = [
+            row for row in self._semantic_rows if ids is None or row[0] in ids
+        ][:n_results]
         return {
             "ids": [[row[0] for row in selected]],
             "documents": [[row[1] for row in selected]],
@@ -802,9 +813,17 @@ class _HybridCollection:
             "distances": [[row[3] for row in selected]],
         }
 
-    def get(self, *, ids: list[str], include: list[str]) -> dict[str, list[Any]]:
-        assert include == ["documents", "metadatas"]
-        found = [self._all_rows[i] for i in ids if i in self._all_rows]
+    def get(
+        self,
+        *,
+        include: list[str],
+        ids: list[str] | None = None,
+        where: dict[str, Any] | None = None,
+    ) -> dict[str, list[Any]]:
+        del where
+        assert include in (["documents", "metadatas"], ["metadatas"])
+        wanted = list(self._all_rows) if ids is None else ids
+        found = [self._all_rows[i] for i in wanted if i in self._all_rows]
         return {
             "ids": [row[0] for row in found],
             "documents": [row[1] for row in found],

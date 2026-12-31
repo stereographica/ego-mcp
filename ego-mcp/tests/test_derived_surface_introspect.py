@@ -60,6 +60,9 @@ class _FakeMemory:
 
 
 class _FakeDesire:
+    def emergent_directions(self) -> dict[str, str]:
+        return {}
+
     @property
     def ema_levels(self) -> dict[str, float]:
         return {}

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 from collections import Counter
 from datetime import datetime
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ego_mcp import timezone_utils
+from ego_mcp._json_files import atomic_write_json, load_json_object
 from ego_mcp.desire_catalog import (
     DEFAULT_EMERGENT,
     DesireCatalog,
@@ -427,30 +427,12 @@ class DesireEngine:
 
         for name in self._desire_names():
             desire_state = self._state.get(name, {})
-            fixed = catalog.fixed_desires.get(name)
-            if fixed is not None:
-                satisfaction_hours = fixed.satisfaction_hours
-            else:
-                satisfaction_hours = float(
-                    desire_state.get(
-                        "satisfaction_hours",
-                        catalog.emergent.satisfaction_hours,
-                    )
-                )
-
-            last_str = desire_state.get("last_satisfied", "")
+            satisfaction_hours = self._satisfaction_hours(name, catalog)
             quality = float(desire_state.get("satisfaction_quality", 0.5))
             boost = float(desire_state.get("boost", 0.0))
 
-            if last_str:
-                try:
-                    last = datetime.fromisoformat(last_str)
-                    if last.tzinfo is None:
-                        last = last.replace(tzinfo=timezone_utils.app_timezone())
-                    elapsed = (now - last).total_seconds() / 3600
-                except ValueError:
-                    elapsed = satisfaction_hours
-            else:
+            elapsed = self._elapsed_hours(name, now)
+            if elapsed is None:
                 elapsed = satisfaction_hours
 
             base = _calculate_sigmoid_level(elapsed, satisfaction_hours, quality)
@@ -509,11 +491,39 @@ class DesireEngine:
             if isinstance(state, dict) and not state.get("is_emergent", False)
         }
 
+    def _satisfaction_hours(self, name: str, catalog: DesireCatalog) -> float:
+        fixed = catalog.fixed_desires.get(name)
+        if fixed is not None:
+            return fixed.satisfaction_hours
+        return float(
+            self._state.get(name, {}).get(
+                "satisfaction_hours", catalog.emergent.satisfaction_hours
+            )
+        )
+
+    def _elapsed_hours(self, name: str, now: datetime) -> float | None:
+        """Hours since the desire was last satisfied, if that is known."""
+        last = timezone_utils.parse_iso(self._state.get(name, {}).get("last_satisfied"))
+        return None if last is None else (now - last).total_seconds() / 3600
+
+    def _remaining_quality(self, name: str) -> float:
+        """The quality that, given now, would last as long as what is left."""
+        elapsed = self._elapsed_hours(name, timezone_utils.now())
+        hours = self._satisfaction_hours(name, self.catalog)
+        if elapsed is None or elapsed < 0 or hours <= 0:
+            return 0.0
+        quality = float(self._state[name].get("satisfaction_quality", 0.5))
+        # Inverse of the adjustment in _calculate_sigmoid_level.
+        return quality - 2.0 * elapsed / hours
+
     def _apply_satisfy(self, canonical_name: str, quality: float) -> None:
         """Mutate in-memory state for a satisfied desire. No persistence or recomputation."""
         now = timezone_utils.now().isoformat()
         if canonical_name not in self._state:
             self._state[canonical_name] = {}
+        # A slight satisfaction on top of a deep one must not bring the desire
+        # back sooner than the deep one alone would have.
+        quality = max(quality, self._remaining_quality(canonical_name))
         self._state[canonical_name]["last_satisfied"] = now
         self._state[canonical_name]["satisfaction_quality"] = max(
             0.0, min(1.0, quality)
@@ -590,42 +600,34 @@ class DesireEngine:
 
     def save_state(self) -> None:
         """Persist state to JSON file."""
-        self._state_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self._state_path, "w", encoding="utf-8") as f:
-            json.dump(self._state, f, ensure_ascii=False, indent=2)
+        atomic_write_json(self._state_path, self._state)
 
     def load_state(self) -> None:
         """Load state from JSON file, or initialize defaults."""
         catalog = self._catalog_for_state()
         defaults = self._default_fixed_state(catalog)
-        if self._state_path.exists():
-            try:
-                with open(self._state_path, encoding="utf-8") as f:
-                    parsed = json.load(f)
-                if isinstance(parsed, dict):
-                    merged = dict(defaults)
-                    for name, raw in parsed.items():
-                        if not isinstance(raw, dict):
-                            continue
-                        canonical_name = self._canonical_desire_name(
-                            name,
-                            is_emergent=bool(raw.get("is_emergent", False)),
-                        )
-                        if bool(raw.get("is_emergent", False)):
-                            merged[canonical_name] = self._merge_state_entry(
-                                merged.get(canonical_name),
-                                dict(raw),
-                            )
-                        elif canonical_name in defaults:
-                            merged[canonical_name] = {
-                                **defaults[canonical_name],
-                                **raw,
-                            }
-                    self._state = merged
-                else:
-                    self._state = defaults
-                return
-            except (json.JSONDecodeError, OSError):
-                pass
-        self._state = defaults
-        self.save_state()
+        parsed = load_json_object(self._state_path)
+        if parsed is None:
+            self._state = defaults
+            self.save_state()
+            return
+
+        merged = dict(defaults)
+        for name, raw in parsed.items():
+            if not isinstance(raw, dict):
+                continue
+            canonical_name = self._canonical_desire_name(
+                name,
+                is_emergent=bool(raw.get("is_emergent", False)),
+            )
+            if bool(raw.get("is_emergent", False)):
+                merged[canonical_name] = self._merge_state_entry(
+                    merged.get(canonical_name),
+                    dict(raw),
+                )
+            elif canonical_name in defaults:
+                merged[canonical_name] = {
+                    **defaults[canonical_name],
+                    **raw,
+                }
+        self._state = merged

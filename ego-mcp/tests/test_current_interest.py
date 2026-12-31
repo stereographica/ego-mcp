@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
 from ego_mcp import timezone_utils
 from ego_mcp.current_interest import (
     _generic_categories,
+    _recency_weight,
     derive_current_interests,
 )
 from ego_mcp.types import Category, Emotion, EmotionalTrace, Memory, Notion
@@ -215,3 +220,10 @@ class TestOutputStructure:
         assert "topic" in entry
         assert "source" in entry
         assert "emotion_color" in entry
+
+
+def test_recency_weight_halves_after_one_half_life() -> None:
+    now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
+    assert _recency_weight(
+        (now - timedelta(hours=12)).isoformat(), now
+    ) == pytest.approx(0.5)

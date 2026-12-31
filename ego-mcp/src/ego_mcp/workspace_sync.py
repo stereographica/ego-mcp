@@ -72,14 +72,19 @@ class WorkspaceMemorySync:
             latest_monologue_updated=latest_updated,
         )
 
-    def remove_memory(self, memory_id: str) -> bool:
-        """Remove synced entries for a memory from daily Markdown files."""
+    def remove_memory(self, memory_id: str, content: str) -> bool:
+        """Remove everything synced for a memory from the workspace files."""
         marker = f"[id:{memory_id}]"
         modified = False
 
         for daily_file in self._memory_dir.glob("????-??-??.md"):
             if self._remove_lines_with_marker(daily_file, marker):
                 modified = True
+
+        latest, _updated = self.read_latest_monologue()
+        if latest is not None and latest == content.strip():
+            self._latest_monologue.unlink()
+            modified = True
 
         return modified
 

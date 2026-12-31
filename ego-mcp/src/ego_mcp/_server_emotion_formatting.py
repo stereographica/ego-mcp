@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from typing import Callable
 
 from ego_mcp import timezone_utils
+from ego_mcp._log_privacy import mark_memory_text
 from ego_mcp._memory_formatting import format_memory_by_decay
 from ego_mcp.memory import calculate_time_decay, count_emotions_weighted
 from ego_mcp.types import Memory, MemorySearchResult
@@ -63,6 +64,11 @@ def _truncate_for_quote(text: str, limit: int = 220) -> str:
     if len(compact) <= limit:
         return compact
     return compact[: limit - 3].rstrip() + "..."
+
+
+def _quote_memory(memory: Memory, limit: int = 220) -> str:
+    """Quote a memory, keeping the quote out of the logs if it is private."""
+    return mark_memory_text(memory, _truncate_for_quote(memory.content, limit))
 
 
 def _tail_quote_for_introspection(text: str, limit: int = 220) -> str:
@@ -129,11 +135,12 @@ def _format_recall_entry(
     age = _call_relative_time(memory.timestamp, now=now)
     formatted = format_memory_by_decay(memory, result.decay, now=now).splitlines()
     if not formatted:
-        formatted = [_truncate_for_quote(memory.content, limit=70)]
+        formatted = [_quote_memory(memory, 70)]
 
-    lines = [f"{index}. [{age}] {formatted[0]}"]
-    for detail_line in formatted[1:]:
-        lines.append(f"   {detail_line.strip()}")
+    body = "\n".join(
+        [formatted[0], *(f"   {line.strip()}" for line in formatted[1:])]
+    )
+    lines = [f"{index}. [{age}] {mark_memory_text(memory, body)}"]
     formatted_text = "\n".join(formatted)
     if "decay:" in formatted_text:
         lines.append(f"   score: {result.score:.2f}")
@@ -196,7 +203,7 @@ def _memories_within_days(
             continue
         if parsed >= window_start:
             selected.append(memory)
-    selected.sort(key=lambda m: str(getattr(m, "timestamp", "")), reverse=True)
+    selected.sort(key=lambda m: timezone_utils.sort_key(m.timestamp), reverse=True)
     return selected
 
 
@@ -249,7 +256,7 @@ def _format_recent_emotion_layer(memories: list[Memory], now: datetime) -> str:
         if memory.emotional_trace.secondary:
             parts.append(f"undercurrent: {memory.emotional_trace.secondary[0].value}")
         lines.append(
-            f"  - [{age}] {_truncate_for_quote(memory.content, 70)} ({', '.join(parts)})"
+            f"  - [{age}] {_quote_memory(memory, 70)} ({', '.join(parts)})"
         )
     return "\n".join(lines)
 
@@ -273,7 +280,7 @@ def _format_week_emotion_layer(memories: list[Memory], now: datetime) -> str:
         under_name, _ = max(secondary_counts.items(), key=lambda item: item[1])
         lines.append(f"  Underneath, a thread of {under_name}.")
 
-    chronological = sorted(week, key=lambda m: str(m.timestamp))
+    chronological = sorted(week, key=lambda m: timezone_utils.sort_key(m.timestamp))
     if chronological:
         first_emotion = chronological[0].emotional_trace.primary.value
         last_emotion = chronological[-1].emotional_trace.primary.value
@@ -315,8 +322,8 @@ def _format_month_emotion_layer(memories: list[Memory], now: datetime) -> str:
 
     peak = max(month, key=lambda m: float(m.emotional_trace.intensity))
     end = month[0]
-    lines.append(f"  Peak: {_truncate_for_quote(peak.content, 70)}")
-    lines.append(f"  End: {_truncate_for_quote(end.content, 70)}")
+    lines.append(f"  Peak: {_quote_memory(peak, 70)}")
+    lines.append(f"  End: {_quote_memory(end, 70)}")
 
     week_primarys = {
         m.emotional_trace.primary.value for m in _memories_within_days(memories, 7, now=now)
