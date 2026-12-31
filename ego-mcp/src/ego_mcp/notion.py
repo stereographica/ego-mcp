@@ -32,7 +32,7 @@ def _now_iso() -> str:
 def _clamp_confidence(value: Any) -> float:
     try:
         confidence = float(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         confidence = 0.5
     return max(0.0, min(1.0, confidence))
 
@@ -233,7 +233,9 @@ class NotionStore:
         if notion_id not in self._data:
             return False
         payload = self._data.pop(notion_id)
-        sources = payload.get("source_memory_ids") if isinstance(payload, dict) else None
+        sources = (
+            payload.get("source_memory_ids") if isinstance(payload, dict) else None
+        )
         if remember and sources:
             self._remember_deleted(list(sources))
         self._save()
@@ -268,7 +270,9 @@ class NotionStore:
                 self.update(
                     notion.id,
                     source_memory_ids=[
-                        source for source in notion.source_memory_ids if source != memory_id
+                        source
+                        for source in notion.source_memory_ids
+                        if source != memory_id
                     ],
                 )
 
@@ -305,7 +309,9 @@ class NotionStore:
 
         ranked: list[tuple[int, int, float, Notion]] = []
         for notion in self.list_all():
-            source_overlap = len(wanted_memory_ids.intersection(notion.source_memory_ids))
+            source_overlap = len(
+                wanted_memory_ids.intersection(notion.source_memory_ids)
+            )
             tag_overlap = len(wanted_tags.intersection(notion.tags))
             if source_overlap == 0 and tag_overlap < min_tag_match:
                 continue
@@ -401,7 +407,9 @@ def is_conviction(
 
 
 _EPHEMERAL_PATTERNS = (
-    re.compile(r"セッション終了|セッション開始|session end|session start", re.IGNORECASE),
+    re.compile(
+        r"セッション終了|セッション開始|session end|session start", re.IGNORECASE
+    ),
     re.compile(r"^【セッション", re.IGNORECASE),
     re.compile(r"^(goodbye|bye|see you|また|おやすみ)", re.IGNORECASE),
 )
@@ -530,8 +538,12 @@ def find_duplicate_components(
     jaccard_threshold: float = 0.6,
 ) -> list[list[str]]:
     notions = store.list_all()
-    adjacency: dict[str, set[str]] = {notion.id: set() for notion in notions if notion.id}
-    for left_id, right_id in find_duplicates(store, jaccard_threshold=jaccard_threshold):
+    adjacency: dict[str, set[str]] = {
+        notion.id: set() for notion in notions if notion.id
+    }
+    for left_id, right_id in find_duplicates(
+        store, jaccard_threshold=jaccard_threshold
+    ):
         adjacency[left_id].add(right_id)
         adjacency[right_id].add(left_id)
 
@@ -624,9 +636,7 @@ def merge_notions(
                     rewritten_meta[key] = mf
                     continue
                 new_ids = [
-                    (keep.id if nid == absorb.id else nid)
-                    for nid in raw_ids
-                    if nid
+                    (keep.id if nid == absorb.id else nid) for nid in raw_ids if nid
                 ]
                 if notion.id == keep.id:
                     new_ids = [nid for nid in new_ids if nid != keep.id]
@@ -717,7 +727,9 @@ def get_associated(store: NotionStore, notion_id: str, depth: int = 1) -> list[N
                 for related_id in notion.related_notion_ids
             )
 
-    found.sort(key=lambda item: (item[0], -item[1].confidence, item[1].label, item[1].id))
+    found.sort(
+        key=lambda item: (item[0], -item[1].confidence, item[1].label, item[1].id)
+    )
     return [item[1] for item in found]
 
 
@@ -737,7 +749,9 @@ def update_notion_from_memory(
             same_sign = (notion.valence > 0) == (memory.emotional_trace.valence > 0)
 
         if same_sign:
-            updated_sources = list(dict.fromkeys([*notion.source_memory_ids, memory.id]))
+            updated_sources = list(
+                dict.fromkeys([*notion.source_memory_ids, memory.id])
+            )
             updated = store.update(
                 notion.id,
                 confidence=min(1.0, notion.confidence + 0.1),
@@ -802,20 +816,24 @@ def find_dead_links(
                 try:
                     full_path.resolve().relative_to(workspace_dir.resolve())
                 except ValueError:
-                    dead_links.append(DeadLink(
-                        notion_id=notion.id,
-                        meta_key=key,
-                        link_type="file_path",
-                        dead_targets=[path],
-                    ))
+                    dead_links.append(
+                        DeadLink(
+                            notion_id=notion.id,
+                            meta_key=key,
+                            link_type="file_path",
+                            dead_targets=[path],
+                        )
+                    )
                     continue
                 if not full_path.is_file():
-                    dead_links.append(DeadLink(
-                        notion_id=notion.id,
-                        meta_key=key,
-                        link_type="file_path",
-                        dead_targets=[path],
-                    ))
+                    dead_links.append(
+                        DeadLink(
+                            notion_id=notion.id,
+                            meta_key=key,
+                            link_type="file_path",
+                            dead_targets=[path],
+                        )
+                    )
 
             elif field_type == "notion_ids":
                 notion_ids = meta_field.get("notion_ids", [])
@@ -823,12 +841,14 @@ def find_dead_links(
                     continue
                 missing = [nid for nid in notion_ids if store.get_by_id(nid) is None]
                 if missing:
-                    dead_links.append(DeadLink(
-                        notion_id=notion.id,
-                        meta_key=key,
-                        link_type="notion_ids",
-                        dead_targets=missing,
-                    ))
+                    dead_links.append(
+                        DeadLink(
+                            notion_id=notion.id,
+                            meta_key=key,
+                            link_type="notion_ids",
+                            dead_targets=missing,
+                        )
+                    )
 
     return dead_links
 
@@ -1012,7 +1032,10 @@ async def explore_neighborhood(
             if current_depth < depth:
                 for link in found_memory.linked_ids:
                     _record_edge(
-                        current_id, link.target_id, "memory_link", _link_type_label(link)
+                        current_id,
+                        link.target_id,
+                        "memory_link",
+                        _link_type_label(link),
                     )
                     if link.target_id not in visited:
                         queue.append((link.target_id, "memory", current_depth + 1))
@@ -1069,23 +1092,36 @@ def format_neighborhood(neighborhood: GraphNeighborhood) -> str:
             node = by_depth[d][0]
             lines.append("")
             if node.node_type == "notion":
-                lines.append(f'[seed] "{node.label}" confidence: {node.confidence:.1f} {node.emotion}')
+                lines.append(
+                    f'[seed] "{node.label}" confidence: {node.confidence:.1f} {node.emotion}'
+                )
                 if node.tags:
                     lines.append(f"  tags: {', '.join(node.tags)}")
             else:
-                ts = node.timestamp[:10] if len(node.timestamp) >= 10 else node.timestamp
+                ts = (
+                    node.timestamp[:10] if len(node.timestamp) >= 10 else node.timestamp
+                )
                 lines.append(f'[seed] "{node.label}" ({ts}, {node.emotion})')
         else:
             lines.append(f"\ndepth {d}:")
             for node in by_depth[d]:
                 if node.node_type == "notion":
-                    lines.append(f'  [notion] "{node.label}" confidence: {node.confidence:.1f}')
+                    lines.append(
+                        f'  [notion] "{node.label}" confidence: {node.confidence:.1f}'
+                    )
                 else:
-                    ts = node.timestamp[:10] if len(node.timestamp) >= 10 else node.timestamp
+                    ts = (
+                        node.timestamp[:10]
+                        if len(node.timestamp) >= 10
+                        else node.timestamp
+                    )
                     lines.append(f'  [memory] "{node.label}" ({ts}, {node.emotion})')
                 for edge in edge_map.get(node.id, []):
                     via = ""
-                    if edge.source_id != neighborhood.seed_id and edge.source_id in source_labels:
+                    if (
+                        edge.source_id != neighborhood.seed_id
+                        and edge.source_id in source_labels
+                    ):
                         src_label = source_labels[edge.source_id]
                         src_label = mark_shortened(src_label, short_label(src_label))
                         via = f' (via "{src_label}")'
@@ -1254,20 +1290,20 @@ def analyze_notion_network(store: NotionStore) -> NetworkAnalysis:
             for nid in component:
                 n = store.get_by_id(nid)
                 labels.append(n.label if n else nid)
-            clusters.append(NotionCluster(
-                notion_ids=component,
-                labels=labels,
-                hub_id=hub_id,
-                hub_label=hub_notion.label if hub_notion else hub_id,
-                size=len(component),
-            ))
+            clusters.append(
+                NotionCluster(
+                    notion_ids=component,
+                    labels=labels,
+                    hub_id=hub_id,
+                    hub_label=hub_notion.label if hub_notion else hub_id,
+                    size=len(component),
+                )
+            )
     clusters.sort(key=lambda c: (-c.size, c.hub_label))
 
     bridge_ids = _find_articulation_points(adjacency)
 
-    conviction_ids = sorted(
-        n.id for n in notions if is_conviction(n)
-    )
+    conviction_ids = sorted(n.id for n in notions if is_conviction(n))
 
     return NetworkAnalysis(
         total_notions=total_notions,

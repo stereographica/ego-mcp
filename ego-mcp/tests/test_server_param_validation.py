@@ -14,9 +14,7 @@ from ego_mcp._server_param_validation import (
 class TestValidateToolArguments:
     def test_rejects_named_tag_wrapping_value(self) -> None:
         with pytest.raises(ToolParameterFormatError) as exc_info:
-            validate_tool_arguments(
-                "remember", {"content": "<content>hello</content>"}
-            )
+            validate_tool_arguments("remember", {"content": "<content>hello</content>"})
         message = str(exc_info.value)
         assert "[parameter_format_error]" in message
         assert "`remember`" in message
@@ -43,25 +41,19 @@ class TestValidateToolArguments:
 
     def test_rejects_self_closing_named_tag_with_attributes(self) -> None:
         with pytest.raises(ToolParameterFormatError):
-            validate_tool_arguments(
-                "forget", {"memory_id": '<memory_id ref="abc"/>'}
-            )
+            validate_tool_arguments("forget", {"memory_id": '<memory_id ref="abc"/>'})
 
     def test_rejects_named_tag_with_whitespace_in_closing(self) -> None:
         # Some serializers emit `</content >` with trailing whitespace
         # before the closing `>`; treat it the same as `</content>`.
         with pytest.raises(ToolParameterFormatError):
-            validate_tool_arguments(
-                "remember", {"content": "<content>hi</content >"}
-            )
+            validate_tool_arguments("remember", {"content": "<content>hi</content >"})
 
     def test_sibling_tag_name_prefix_does_not_match(self) -> None:
         # `<contentx>` is a different tag name and must not collide with
         # `content`. The attribute branch requires a leading whitespace
         # separator, so this stays a non-match.
-        validate_tool_arguments(
-            "remember", {"content": "<contentx>noise</contentx>"}
-        )
+        validate_tool_arguments("remember", {"content": "<contentx>noise</contentx>"})
 
     def test_rejects_xml_wrapping_numeric_parameter(self) -> None:
         with pytest.raises(ToolParameterFormatError) as exc_info:
@@ -101,9 +93,7 @@ class TestValidateToolArguments:
             "remember",
             {
                 "content": "plain",
-                "body_state": {
-                    "time_phase": "<time_phase>morning</time_phase>"
-                },
+                "body_state": {"time_phase": "<time_phase>morning</time_phase>"},
             },
         )
 
@@ -141,9 +131,7 @@ class TestValidateToolArguments:
     def test_allows_intentional_xml_snippet_when_tag_not_a_parameter(self) -> None:
         # Saving an XML snippet as a memory is legitimate when the tag
         # name doesn't collide with a tool parameter.
-        validate_tool_arguments(
-            "remember", {"content": "<note>important memo</note>"}
-        )
+        validate_tool_arguments("remember", {"content": "<note>important memo</note>"})
 
     def test_allows_update_self_value_containing_html(self) -> None:
         # `update_self.value` accepts any type; an HTML-like string whose
@@ -157,9 +145,7 @@ class TestValidateToolArguments:
         # `content` intentionally quoting another parameter name like
         # `emotion` must not be flagged. The scanner only matches a tag
         # against its own enclosing key.
-        validate_tool_arguments(
-            "remember", {"content": "<emotion>joy</emotion>"}
-        )
+        validate_tool_arguments("remember", {"content": "<emotion>joy</emotion>"})
         validate_tool_arguments(
             "recall", {"context": "look up <category>daily</category> notes"}
         )
@@ -173,15 +159,11 @@ class TestValidateToolArguments:
 
     def test_unknown_tool_passes_through(self) -> None:
         # The dispatcher handles unknown names; validation must not block.
-        validate_tool_arguments(
-            "does_not_exist", {"anything": "<content>x</content>"}
-        )
+        validate_tool_arguments("does_not_exist", {"anything": "<content>x</content>"})
 
     def test_error_message_lists_required_and_optional(self) -> None:
         with pytest.raises(ToolParameterFormatError) as exc_info:
-            validate_tool_arguments(
-                "remember", {"content": "<content>x</content>"}
-            )
+            validate_tool_arguments("remember", {"content": "<content>x</content>"})
         message = str(exc_info.value)
         assert "Required: content" in message
         # A few optional fields should appear in the listing
@@ -311,8 +293,6 @@ class TestFormatMissingParameterMessage:
     def test_marker_differs_from_the_xml_format_error(self) -> None:
         # The two failures need distinct markers: one means "retry with a
         # value", the other "retry with plain JSON".
-        message = format_missing_parameter_message(
-            "remember", "emotion", guidance=()
-        )
+        message = format_missing_parameter_message("remember", "emotion", guidance=())
 
         assert "[parameter_format_error]" not in message

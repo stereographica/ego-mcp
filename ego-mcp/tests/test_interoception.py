@@ -35,7 +35,9 @@ class TestGetBodyState:
 
         phases_seen: set[str] = set()
         for hour in (2, 5, 8, 14, 18, 22):
-            monkeypatch.setattr(tz, "now", lambda _h=hour: datetime(2026, 3, 15, _h, 30, 0))
+            monkeypatch.setattr(
+                tz, "now", lambda _h=hour: datetime(2026, 3, 15, _h, 30, 0)
+            )
             state = interoception.get_body_state()
             phases_seen.add(state["time_phase"])
             assert set(state.keys()) == {"time_phase"}

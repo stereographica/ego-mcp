@@ -122,7 +122,9 @@ class _RecordingCollection:
     ) -> dict[str, list[list[Any]]]:
         del query_texts, where
         assert include == ["documents", "metadatas", "distances"]
-        selected = [row for row in self.rows if ids is None or row[0] in ids][:n_results]
+        selected = [row for row in self.rows if ids is None or row[0] in ids][
+            :n_results
+        ]
         return {
             "ids": [[row[0] for row in selected]],
             "documents": [[row[1] for row in selected]],
@@ -209,7 +211,9 @@ async def test_increment_access_metadata_without_mood_records_empty_string() -> 
     store = _RecordingStore([_row("mem_a")])
     memory = Memory(id="mem_a", content="x")
 
-    await _memory_queries._increment_access_metadata(cast(Any, store), [_result(memory)])
+    await _memory_queries._increment_access_metadata(
+        cast(Any, store), [_result(memory)]
+    )
 
     assert memory.access_log[0]["mood"] == ""
 
@@ -221,7 +225,11 @@ async def test_access_log_is_capped_fifo() -> None:
         id="mem_a",
         content="x",
         access_log=[
-            {"at": f"2026-01-{day:02d}T00:00:00+09:00", "mood": "calm", "phase": "night"}
+            {
+                "at": f"2026-01-{day:02d}T00:00:00+09:00",
+                "mood": "calm",
+                "phase": "night",
+            }
             for day in range(1, 13)
         ],
     )
@@ -252,7 +260,9 @@ async def test_repeated_memory_in_one_result_set_logs_once() -> None:
 
 @pytest.mark.asyncio
 async def test_find_resurfacing_memories_records_access_mood() -> None:
-    store = _RecordingStore([_row("mem_dormant", timestamp="2020-01-01T00:00:00+00:00")])
+    store = _RecordingStore(
+        [_row("mem_dormant", timestamp="2020-01-01T00:00:00+00:00")]
+    )
 
     resurfacing = await _memory_queries.find_resurfacing_memories(
         cast(Any, store), "content of mem_dormant", access_mood="melancholy"
@@ -303,7 +313,11 @@ def _reset_reread_suppression(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _logged(*moods: str) -> list[dict[str, str]]:
     return [
-        {"at": f"2026-09-{index + 1:02d}T10:00:00+09:00", "mood": mood, "phase": "morning"}
+        {
+            "at": f"2026-09-{index + 1:02d}T10:00:00+09:00",
+            "mood": mood,
+            "phase": "morning",
+        }
         for index, mood in enumerate(moods)
     ]
 
@@ -324,7 +338,10 @@ def test_reread_line_lists_the_moods_in_order() -> None:
     mem = _memory_with_log("mem_x", "anxious", "calm", "grateful", "curious")
     line = _reread_line([_result(mem)])
 
-    assert line == "You've come back to [mem_x] before — anxious, then calm, then grateful."
+    assert (
+        line
+        == "You've come back to [mem_x] before — anxious, then calm, then grateful."
+    )
 
 
 def test_reread_line_excludes_the_current_access() -> None:
@@ -532,7 +549,9 @@ async def test_handler_passes_latest_emotion_as_access_mood(
 ) -> None:
     import ego_mcp._server_surface_memory as mem_mod
 
-    store = _HandlerMemoryStore([_result(Memory(id="mem_a", content="x"))], "melancholy")
+    store = _HandlerMemoryStore(
+        [_result(Memory(id="mem_a", content="x"))], "melancholy"
+    )
     monkeypatch.setattr(mem_mod, "get_notion_store", lambda: _HandlerNotionStore())
     monkeypatch.setattr(mem_mod, "_collect_resonant_persons", lambda *a, **k: [])
 

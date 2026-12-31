@@ -82,9 +82,7 @@ class MemoryStore:
                 # index that has drifted out of sync.
                 total = int(self._collection.count())
                 if total > 0:
-                    existing = self._collection.get(
-                        limit=total, include=["documents"]
-                    )
+                    existing = self._collection.get(limit=total, include=["documents"])
                     ids = existing.get("ids", [])
                     docs = existing.get("documents", [])
                     self._lexical.rebuild(zip(ids, docs))
@@ -206,7 +204,7 @@ class MemoryStore:
                 state_obj = BodyState(
                     time_phase=str(body_state.get("time_phase", "unknown")),
                 )
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 state_obj = None
 
         memory = Memory(

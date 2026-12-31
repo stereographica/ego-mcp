@@ -132,15 +132,11 @@ def _surface_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def run_wake_up(config: EgoConfig, memory: _FakeMemory) -> str:
-    return await _handle_wake_up(
-        config, cast(Any, memory), cast(Any, _FakeDesire())
-    )
+    return await _handle_wake_up(config, cast(Any, memory), cast(Any, _FakeDesire()))
 
 
 def set_dice(monkeypatch: pytest.MonkeyPatch, value: float) -> None:
-    monkeypatch.setattr(
-        "ego_mcp._server_surface_core.random.random", lambda: value
-    )
+    monkeypatch.setattr("ego_mcp._server_surface_core.random.random", lambda: value)
 
 
 # ---------------------------------------------------------------------------
@@ -180,9 +176,7 @@ class TestRecurrenceSurfaceLine:
 
         result = await run_wake_up(config, _FakeMemory(by_id={"mem_old": recalled}))
 
-        assert (
-            'Around this time a year ago: "Walked the old road with her."' in result
-        )
+        assert 'Around this time a year ago: "Walked the old road with her."' in result
 
     @pytest.mark.asyncio
     async def test_multi_year_span_is_a_word(
@@ -196,8 +190,7 @@ class TestRecurrenceSurfaceLine:
         result = await run_wake_up(config, _FakeMemory(by_id={"mem_old": recalled}))
 
         assert (
-            'Around this time two years ago: "Walked the old road with her."'
-            in result
+            'Around this time two years ago: "Walked the old road with her."' in result
         )
 
     @pytest.mark.asyncio
@@ -337,9 +330,7 @@ class TestRecurrenceSurfaceLine:
             [recurrence_item()],
             now=NOW - timedelta(hours=48),
         )
-        with_stale = await run_wake_up(
-            config, _FakeMemory(by_id={"mem_old": recalled})
-        )
+        with_stale = await run_wake_up(config, _FakeMemory(by_id={"mem_old": recalled}))
 
         assert with_stale == baseline
 
@@ -417,9 +408,7 @@ class TestDreamSurfaceBlock:
 
         monkeypatch.setattr(core_mod, "find_proust_memory", fake_proust)
 
-        result = await run_wake_up(
-            config, _FakeMemory(recent=[seed], by_id=dream_pair)
-        )
+        result = await run_wake_up(config, _FakeMemory(recent=[seed], by_id=dream_pair))
 
         assert "Involuntary recall:" in result
         assert "A strange dream:" not in result
@@ -440,9 +429,7 @@ class TestDreamSurfaceBlock:
 
         monkeypatch.setattr(core_mod, "find_proust_memory", fake_proust)
 
-        result = await run_wake_up(
-            config, _FakeMemory(recent=[seed], by_id=dream_pair)
-        )
+        result = await run_wake_up(config, _FakeMemory(recent=[seed], by_id=dream_pair))
 
         assert "A strange dream:" in result
 

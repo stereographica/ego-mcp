@@ -17,7 +17,9 @@ def _workspace_sync_default() -> WorkspaceMemorySync | None:
     return None
 
 
-_workspace_sync_getter: Callable[[], WorkspaceMemorySync | None] = _workspace_sync_default
+_workspace_sync_getter: Callable[[], WorkspaceMemorySync | None] = (
+    _workspace_sync_default
+)
 _episodes_getter: Callable[[], EpisodeStore] | None = None
 _default_impulse_manager = ImpulseManager()
 
@@ -45,7 +47,11 @@ def configure_runtime_accessors(
     impulse_manager_getter: Callable[[], ImpulseManager],
 ) -> None:
     """Register runtime accessors provided by server.py globals."""
-    global _workspace_sync_getter, _episodes_getter, _notion_store_getter, _impulse_manager_getter
+    global \
+        _workspace_sync_getter, \
+        _episodes_getter, \
+        _notion_store_getter, \
+        _impulse_manager_getter
     _workspace_sync_getter = workspace_sync_getter
     _episodes_getter = episodes_getter
     _notion_store_getter = notion_store_getter

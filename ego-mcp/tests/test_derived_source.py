@@ -223,7 +223,10 @@ def test_load_snapshot_stops_on_exact_multiple_of_page_size(
 ) -> None:
     total = source.DERIVED_CHROMA_PAGE * 2
     collection = FakeCollection(
-        [_record(f"m{i:05d}", timestamp=NOW - timedelta(minutes=i)) for i in range(total)]
+        [
+            _record(f"m{i:05d}", timestamp=NOW - timedelta(minutes=i))
+            for i in range(total)
+        ]
     )
     install_chromadb(collection)
     snapshot = load_snapshot(tmp_path, with_embeddings=False, now=NOW)
@@ -290,8 +293,12 @@ def test_embeddings_drop_minority_dimensions(
         FakeCollection(
             [
                 _record("a", timestamp=NOW, embedding=[1.0, 0.0, 0.0]),
-                _record("b", timestamp=NOW - timedelta(minutes=1), embedding=[0.0, 1.0, 0.0]),
-                _record("c", timestamp=NOW - timedelta(minutes=2), embedding=[1.0, 0.0]),
+                _record(
+                    "b", timestamp=NOW - timedelta(minutes=1), embedding=[0.0, 1.0, 0.0]
+                ),
+                _record(
+                    "c", timestamp=NOW - timedelta(minutes=2), embedding=[1.0, 0.0]
+                ),
             ]
         )
     )
@@ -307,7 +314,9 @@ def test_embeddings_skip_missing_and_degenerate_vectors(
         FakeCollection(
             [
                 _record("a", timestamp=NOW, embedding=[1.0, 0.0]),
-                _record("zero", timestamp=NOW - timedelta(minutes=1), embedding=[0.0, 0.0]),
+                _record(
+                    "zero", timestamp=NOW - timedelta(minutes=1), embedding=[0.0, 0.0]
+                ),
                 _record("none", timestamp=NOW - timedelta(minutes=2), embedding=None),
             ]
         )
@@ -335,7 +344,9 @@ def test_load_snapshot_retries_once_then_succeeds(
 
     monkeypatch.setattr(source, "load_chromadb", lambda: FlakyChromadb(collection))
     slept: list[float] = []
-    monkeypatch.setattr("ego_mcp.derived.source.time.sleep", lambda seconds: slept.append(seconds))
+    monkeypatch.setattr(
+        "ego_mcp.derived.source.time.sleep", lambda seconds: slept.append(seconds)
+    )
 
     snapshot = load_snapshot(tmp_path, with_embeddings=False, now=NOW)
     assert [m.id for m in snapshot.memories] == ["a"]
@@ -490,7 +501,9 @@ def _write_json_stores(data_dir: Path) -> dict[Path, tuple[bytes, float]]:
         encoding="utf-8",
     )
     (data_dir / "relationships" / "models.json").write_text(
-        json.dumps({"person_1": {"person_id": "person_1", "trust_level": 0.7}, "bad": 3}),
+        json.dumps(
+            {"person_1": {"person_id": "person_1", "trust_level": 0.7}, "bad": 3}
+        ),
         encoding="utf-8",
     )
 
@@ -565,7 +578,9 @@ def test_load_snapshot_reads_surfaced_marks(
     derived = tmp_path / "derived"
     derived.mkdir(parents=True)
     (derived / "surfaced.json").write_text(
-        json.dumps({"schema": 1, "marks": {"recurrence:a:2026-09-16": NOW.isoformat()}}),
+        json.dumps(
+            {"schema": 1, "marks": {"recurrence:a:2026-09-16": NOW.isoformat()}}
+        ),
         encoding="utf-8",
     )
     snapshot = load_snapshot(tmp_path, with_embeddings=False, now=NOW)
@@ -610,7 +625,9 @@ def test_append_co_retrieval_trims_to_the_cap_on_the_counted_append(
     surplus = 40
     with path.open("w", encoding="utf-8") as handle:
         for i in range(CO_RETRIEVAL_LOG_MAX + surplus):
-            handle.write(json.dumps({"at": NOW.isoformat(), "ids": [f"x{i}", "y"]}) + "\n")
+            handle.write(
+                json.dumps({"at": NOW.isoformat(), "ids": [f"x{i}", "y"]}) + "\n"
+            )
 
     for _ in range(co_retrieval_log._LINE_CHECK_INTERVAL):
         append_co_retrieval(tmp_path, ["mem_a", "mem_b"], now=NOW)
@@ -620,7 +637,10 @@ def test_append_co_retrieval_trims_to_the_cap_on_the_counted_append(
     assert json.loads(lines[-1])["ids"] == ["mem_a", "mem_b"]
     # The oldest lines were the ones dropped.
     assert json.loads(lines[0])["ids"][0].startswith("x")
-    assert int(json.loads(lines[0])["ids"][0][1:]) == surplus + co_retrieval_log._LINE_CHECK_INTERVAL
+    assert (
+        int(json.loads(lines[0])["ids"][0][1:])
+        == surplus + co_retrieval_log._LINE_CHECK_INTERVAL
+    )
 
 
 def test_append_co_retrieval_does_not_count_every_call(tmp_path: Path) -> None:
@@ -628,10 +648,14 @@ def test_append_co_retrieval_does_not_count_every_call(tmp_path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as handle:
         for i in range(CO_RETRIEVAL_LOG_MAX + 10):
-            handle.write(json.dumps({"at": NOW.isoformat(), "ids": [f"x{i}", "y"]}) + "\n")
+            handle.write(
+                json.dumps({"at": NOW.isoformat(), "ids": [f"x{i}", "y"]}) + "\n"
+            )
 
     append_co_retrieval(tmp_path, ["mem_a", "mem_b"], now=NOW)
-    assert len(path.read_text(encoding="utf-8").splitlines()) == CO_RETRIEVAL_LOG_MAX + 11
+    assert (
+        len(path.read_text(encoding="utf-8").splitlines()) == CO_RETRIEVAL_LOG_MAX + 11
+    )
 
 
 def test_read_co_retrieval_skips_unparsable_lines(tmp_path: Path) -> None:
@@ -648,7 +672,9 @@ def test_read_co_retrieval_skips_unparsable_lines(tmp_path: Path) -> None:
                 json.dumps({"at": "not-a-date", "ids": ["a", "b"]}),
                 json.dumps({"at": NOW.isoformat(), "ids": "abc"}),
                 json.dumps({"at": NOW.isoformat(), "ids": [1, 2]}),
-                json.dumps({"at": (NOW + timedelta(days=1)).isoformat(), "ids": ["c", "d", 5]}),
+                json.dumps(
+                    {"at": (NOW + timedelta(days=1)).isoformat(), "ids": ["c", "d", 5]}
+                ),
             ]
         ),
         encoding="utf-8",

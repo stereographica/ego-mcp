@@ -36,7 +36,7 @@ SCAFFOLD_REMEMBER_INTROSPECTION = (
     "Did this monologue close, or is something still unfinished?\n"
     "If something is open, end your monologues with 'Still open:' — a line or two. "
     "wake_up will carry it forward.\n"
-    'If a question crystallized here, hold it: '
+    "If a question crystallized here, hold it: "
     'update_self(field="new_question", value={"question": ..., "importance": 1-5}).'
 )
 
@@ -67,6 +67,7 @@ SCAFFOLD_CONSOLIDATE = (
     "Are there experiences that belong together but haven't been connected?\n"
     "If a cluster of memories tells a story, create_episode can preserve it."
 )
+
 
 def render(template: str, companion_name: str) -> str:
     """Replace {companion_name} placeholder in a scaffold template."""

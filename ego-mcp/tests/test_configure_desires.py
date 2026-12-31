@@ -66,7 +66,10 @@ class TestConfigureDesires:
         )
         assert "Updated curiosity.sentence.settling" in result
         payload = json.loads(catalog_path.read_text(encoding="utf-8"))
-        assert payload["fixed_desires"]["curiosity"]["sentence"]["settling"] == "New settling text."
+        assert (
+            payload["fixed_desires"]["curiosity"]["sentence"]["settling"]
+            == "New settling text."
+        )
 
     def test_set_sentence_missing_params(self, catalog_path: Path) -> None:
         result = _handle_configure_desires(
@@ -95,9 +98,7 @@ class TestConfigureDesires:
         assert "requires" in result
 
     def test_unknown_action(self, catalog_path: Path) -> None:
-        result = _handle_configure_desires(
-            str(catalog_path), {"action": "frobnicate"}
-        )
+        result = _handle_configure_desires(str(catalog_path), {"action": "frobnicate"})
         assert "Unknown action: frobnicate" in result
 
     def test_set_sentence_unknown_desire(self, catalog_path: Path) -> None:
@@ -147,7 +148,10 @@ class TestConfigureDesires:
         assert "Updated curiosity.sentence.settling" in result
         assert "Catalog still has validation issues:" in result
         payload = json.loads(catalog_path.read_text(encoding="utf-8"))
-        assert payload["fixed_desires"]["curiosity"]["sentence"]["settling"] == "Quiet again."
+        assert (
+            payload["fixed_desires"]["curiosity"]["sentence"]["settling"]
+            == "Quiet again."
+        )
 
 
 class TestConfigureDesiresEmergentSatisfaction:
@@ -165,14 +169,16 @@ class TestConfigureDesiresEmergentSatisfaction:
                 "quality": 0.7,
             },
         )
-        assert "Updated curiosity.implicit_emergent_satisfaction.grasp_something" in result
+        assert (
+            "Updated curiosity.implicit_emergent_satisfaction.grasp_something" in result
+        )
         payload = json.loads(catalog_path.read_text(encoding="utf-8"))
-        cascade = payload["fixed_desires"]["curiosity"]["implicit_emergent_satisfaction"]
+        cascade = payload["fixed_desires"]["curiosity"][
+            "implicit_emergent_satisfaction"
+        ]
         assert cascade["grasp_something"] == 0.7
 
-    def test_set_emergent_satisfaction_missing_params(
-        self, catalog_path: Path
-    ) -> None:
+    def test_set_emergent_satisfaction_missing_params(self, catalog_path: Path) -> None:
         result = _handle_configure_desires(
             str(catalog_path),
             {"action": "set_emergent_satisfaction", "desire_id": "curiosity"},
@@ -258,9 +264,9 @@ class TestConfigureDesiresEmergentSatisfaction:
         payload = json.loads(catalog_path.read_text(encoding="utf-8"))
         # expression has no cascade entry by default; ensure check does not complain
         assert (
-            payload["fixed_desires"].get("expression", {}).get(
-                "implicit_emergent_satisfaction", {}
-            )
+            payload["fixed_desires"]
+            .get("expression", {})
+            .get("implicit_emergent_satisfaction", {})
             == {}
         )
         result = _handle_configure_desires(str(catalog_path), {"action": "check"})

@@ -15,7 +15,9 @@ def test_high_link_confidence_extends_half_life() -> None:
 
     baseline = calculate_time_decay(old.isoformat(), now=now, link_confidence_max=0.0)
     reinforced = calculate_time_decay(old.isoformat(), now=now, link_confidence_max=0.9)
-    weakly_linked = calculate_time_decay(old.isoformat(), now=now, link_confidence_max=0.1)
+    weakly_linked = calculate_time_decay(
+        old.isoformat(), now=now, link_confidence_max=0.1
+    )
 
     assert reinforced > baseline
     assert weakly_linked > baseline

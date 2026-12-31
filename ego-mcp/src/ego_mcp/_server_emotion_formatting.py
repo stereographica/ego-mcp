@@ -81,7 +81,7 @@ def _tail_quote_for_introspection(text: str, limit: int = 220) -> str:
         return segment[: limit - 3].rstrip() + "..."
     if len(compact) <= limit:
         return compact
-    return "..." + compact[-(limit - 3):].lstrip()
+    return "..." + compact[-(limit - 3) :].lstrip()
 
 
 def _truncate_for_log(text: str, limit: int = 1200) -> tuple[str, bool]:
@@ -137,9 +137,7 @@ def _format_recall_entry(
     if not formatted:
         formatted = [_quote_memory(memory, 70)]
 
-    body = "\n".join(
-        [formatted[0], *(f"   {line.strip()}" for line in formatted[1:])]
-    )
+    body = "\n".join([formatted[0], *(f"   {line.strip()}" for line in formatted[1:])])
     lines = [f"{index}. [{age}] {mark_memory_text(memory, body)}"]
     formatted_text = "\n".join(formatted)
     if "decay:" in formatted_text:
@@ -153,7 +151,9 @@ def _recall_scaffold(n_shown: int, total_count: int, filters_used: list[str]) ->
     """Build a recall scaffold that adapts to visible results and used filters."""
     parts = ["How do these memories connect to the current moment?"]
     if n_shown < total_count:
-        parts.append(f"Showing {n_shown} of ~{total_count}. Increase n_results for more.")
+        parts.append(
+            f"Showing {n_shown} of ~{total_count}. Increase n_results for more."
+        )
 
     all_filters = {
         "emotion_filter",
@@ -255,9 +255,7 @@ def _format_recent_emotion_layer(memories: list[Memory], now: datetime) -> str:
             parts.append(f"peak intensity {memory.emotional_trace.intensity:.1f}")
         if memory.emotional_trace.secondary:
             parts.append(f"undercurrent: {memory.emotional_trace.secondary[0].value}")
-        lines.append(
-            f"  - [{age}] {_quote_memory(memory, 70)} ({', '.join(parts)})"
-        )
+        lines.append(f"  - [{age}] {_quote_memory(memory, 70)} ({', '.join(parts)})")
     return "\n".join(lines)
 
 
@@ -326,7 +324,8 @@ def _format_month_emotion_layer(memories: list[Memory], now: datetime) -> str:
     lines.append(f"  End: {_quote_memory(end, 70)}")
 
     week_primarys = {
-        m.emotional_trace.primary.value for m in _memories_within_days(memories, 7, now=now)
+        m.emotional_trace.primary.value
+        for m in _memories_within_days(memories, 7, now=now)
     }
     month_counts = Counter(m.emotional_trace.primary.value for m in month)
     fading_emotion = next(

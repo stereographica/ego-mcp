@@ -101,7 +101,9 @@ _relationship_snapshot_override: (
     Callable[[EgoConfig, MemoryStore, str], Awaitable[str]] | None
 ) = None
 _derive_desire_modulation_override: (
-    Callable[..., Awaitable[tuple[dict[str, float], dict[str, float], dict[str, float]]]]
+    Callable[
+        ..., Awaitable[tuple[dict[str, float], dict[str, float], dict[str, float]]]
+    ]
     | None
 ) = None
 _get_body_state_override: Callable[[], dict[str, Any]] | None = None
@@ -109,7 +111,8 @@ _get_body_state_override: Callable[[], dict[str, Any]] | None = None
 
 def configure_overrides(
     *,
-    relationship_snapshot: Callable[[EgoConfig, MemoryStore, str], Awaitable[str]] | None = None,
+    relationship_snapshot: Callable[[EgoConfig, MemoryStore, str], Awaitable[str]]
+    | None = None,
     derive_desire_modulation: Callable[
         ...,
         Awaitable[tuple[dict[str, float], dict[str, float], dict[str, float]]],
@@ -118,7 +121,10 @@ def configure_overrides(
     get_body_state_fn: Callable[[], dict[str, Any]] | None = None,
 ) -> None:
     """Configure callables used for test-time override injection."""
-    global _relationship_snapshot_override, _derive_desire_modulation_override, _get_body_state_override
+    global \
+        _relationship_snapshot_override, \
+        _derive_desire_modulation_override, \
+        _get_body_state_override
     _relationship_snapshot_override = relationship_snapshot
     _derive_desire_modulation_override = derive_desire_modulation
     _get_body_state_override = get_body_state_fn
@@ -198,7 +204,7 @@ def _pending_reunion_note(store: Any) -> tuple[str, dict[str, Any]] | None:
 def _reunion_gap_days(note: dict[str, Any]) -> float:
     try:
         return max(0.0, float(note.get("gap_days", 0.0) or 0.0))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return 0.0
 
 
@@ -247,7 +253,7 @@ def _detect_weakened_notions(
     if snapshot_path.exists():
         try:
             previous = json.loads(snapshot_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+        except json.JSONDecodeError, OSError:
             pass
     if not isinstance(previous, dict):
         previous = {}
@@ -255,15 +261,16 @@ def _detect_weakened_notions(
     weakened: list[Notion] = []
     for n in current_notions:
         prev_conf = previous.get(n.id)
-        if prev_conf is not None and prev_conf - n.confidence >= _CONFIDENCE_DROP_THRESHOLD:
+        if (
+            prev_conf is not None
+            and prev_conf - n.confidence >= _CONFIDENCE_DROP_THRESHOLD
+        ):
             weakened.append(n)
 
     current_snapshot = {n.id: n.confidence for n in current_notions}
     try:
         snapshot_path.parent.mkdir(parents=True, exist_ok=True)
-        snapshot_path.write_text(
-            json.dumps(current_snapshot), encoding="utf-8"
-        )
+        snapshot_path.write_text(json.dumps(current_snapshot), encoding="utf-8")
     except OSError:
         _logger.debug("Failed to save notion confidence snapshot", exc_info=True)
 
@@ -477,9 +484,7 @@ async def _recurrence_surface_line(
             return None
         # At most one per day: a second wake_up on the same day stays quiet even
         # when another candidate is still unsurfaced.
-        if reader.has_surfaced_with_prefix(
-            f"{RECURRENCE_LENS}:", suffix=f":{today}"
-        ):
+        if reader.has_surfaced_with_prefix(f"{RECURRENCE_LENS}:", suffix=f":{today}"):
             return None
         if rng.random() >= RECURRENCE_PRESENT_PROBABILITY:
             return None
@@ -496,10 +501,7 @@ async def _recurrence_surface_line(
             recurrence_presented=recalled.id,
             recurrence_period=item.get("period"),
         )
-        return (
-            f"Around this time {span}: "
-            f'"{_quote_memory(recalled, 120)}"'
-        )
+        return f'Around this time {span}: "{_quote_memory(recalled, 120)}"'
     except Exception:
         _logger.debug("Skipped recurrence line", exc_info=True)
         return None
@@ -529,9 +531,7 @@ async def _dream_surface_block(
         if first is None or second is None:
             return None
         # Threads are tags the two share; a private memory's tags stay private.
-        threads = (
-            None if first.is_private or second.is_private else item.get("threads")
-        )
+        threads = None if first.is_private or second.is_private else item.get("threads")
         update_tool_metadata(
             derived_presented=item["key"],
             dream_presented=item["key"],
@@ -565,17 +565,12 @@ async def _holes_line(
         if not isinstance(person_id, str) or not person_id:
             return None
         name = person_display_name(_relationship_store(config), person_id)
-        return (
-            f"  {name} appears in many memories that never connected to anything."
-        )
+        return f"  {name} appears in many memories that never connected to anything."
     if kind == "worn_isolated":
         worn = await _memory_by_id(memory, item.get("memory_id"))
         if worn is None:
             return None
-        return (
-            f'  "{_quote_memory(worn, 60)}"'
-            " — returned to often, linked to nothing."
-        )
+        return f'  "{_quote_memory(worn, 60)}" — returned to often, linked to nothing.'
     if kind == "tag_without_notion":
         tag = item.get("tag")
         if not isinstance(tag, str) or not tag:
@@ -722,9 +717,7 @@ async def _chapter_lines(
         all_items = reader.items(CHAPTERS_LENS, now=now, exclude_surfaced=False)
         if not all_items:
             return []
-        fresh = [
-            item for item in all_items if not reader.is_surfaced(str(item["key"]))
-        ]
+        fresh = [item for item in all_items if not reader.is_surfaced(str(item["key"]))]
         if fresh:
             # Items come newest first, so the head is the newest unsurfaced one.
             item = fresh[0]
@@ -789,9 +782,7 @@ def _affect_trajectory_line(
                 f"{valence} than the ones before."
             )
         elif arousal in (DIRECTION_LIVELIER, DIRECTION_QUIETER):
-            line = (
-                f"The shared moments of the last while run {arousal} than before."
-            )
+            line = f"The shared moments of the last while run {arousal} than before."
         else:
             # Both steady: saying "unchanged" every time is the script (P2 D2).
             return None
@@ -858,9 +849,7 @@ async def _handle_wake_up(
     all_notions = _list_notions_safe()
     snapshot_path = config.data_dir / "notion_confidence_snapshot.json"
     weakened_notions = _detect_weakened_notions(all_notions, snapshot_path)
-    ember_texts = generate_embers(
-        recent_all[:5], active_emergent, weakened_notions
-    )
+    ember_texts = generate_embers(recent_all[:5], active_emergent, weakened_notions)
     if ember_texts:
         parts.append("Embers:\n" + "\n".join(f"  {e}" for e in ember_texts))
     if weakened_notions:
@@ -870,9 +859,7 @@ async def _handle_wake_up(
                 f"{k}:{v['type']}" for k, v in wn.meta_fields.items()
             )
             meta_str = f" meta=[{meta_parts}]" if meta_parts else ""
-            notion_lines.append(
-                f'  "{wn.label}" conf={wn.confidence:.2f}{meta_str}'
-            )
+            notion_lines.append(f'  "{wn.label}" conf={wn.confidence:.2f}{meta_str}')
         parts.append("Weakened notions:\n" + "\n".join(notion_lines))
 
     # 3. Involuntary recall — Proust
@@ -885,9 +872,7 @@ async def _handle_wake_up(
                 get_impulse_manager().register_proust_event(proust_mem)
             except Exception:
                 pass
-            parts.append(
-                f'Involuntary recall:\n  "{_quote_memory(proust_mem, 120)}"'
-            )
+            parts.append(f'Involuntary recall:\n  "{_quote_memory(proust_mem, 120)}"')
 
     # 3b. The dream — never alongside Proust (two involuntary recalls is too
     # many for one wake_up; D2 D2).
@@ -927,14 +912,17 @@ async def _handle_wake_up(
     ripened = pick_ripened_question(entries)
     if ripened is not None:
         try:
-            ripened_block = await build_ripened_question_block(
-                self_store,
-                memory,
-                ripened,
-                relationship_store=_relationship_store(config),
-                notion_store=get_notion_store(),
-                now=now,
-            ) or ""
+            ripened_block = (
+                await build_ripened_question_block(
+                    self_store,
+                    memory,
+                    ripened,
+                    relationship_store=_relationship_store(config),
+                    notion_store=get_notion_store(),
+                    now=now,
+                )
+                or ""
+            )
         except Exception:
             ripened_block = ""
     if ripened_block:
@@ -1014,9 +1002,7 @@ async def _handle_wake_up(
     return render_with_data(data, SCAFFOLD_WAKE_UP, config.companion_name)
 
 
-async def _handle_introspect_network(
-    config: EgoConfig, memory: MemoryStore
-) -> str:
+async def _handle_introspect_network(config: EgoConfig, memory: MemoryStore) -> str:
     """Notion graph topology summary, plus where the memory graph has no form."""
     notion_store = get_notion_store()
     analysis = analyze_notion_network(notion_store)
@@ -1078,12 +1064,12 @@ async def _handle_introspect(
     framework_lines: list[str] = []
     if notion_map:
         top_notions = sorted(
-            (
-                notion
-                for notion in notion_map.values()
-                if notion.confidence >= 0.7
+            (notion for notion in notion_map.values() if notion.confidence >= 0.7),
+            key=lambda notion: (
+                -notion.confidence,
+                -notion.reinforcement_count,
+                notion.label,
             ),
-            key=lambda notion: (-notion.confidence, -notion.reinforcement_count, notion.label),
         )[:5]
         if top_notions:
             framework_lines.append("Notion landscape:")
@@ -1116,24 +1102,27 @@ async def _handle_introspect(
     if active_questions:
         question_lines.append("Unresolved questions:")
         for item in active_questions:
-            question_lines.append(_format_question_line(item, question_relationship_store))
+            question_lines.append(
+                _format_question_line(item, question_relationship_store)
+            )
     else:
         question_lines.append("No unresolved questions yet.")
 
     ripened_block = ""
-    ripened = pick_ripened_question(
-        self_store.get_unresolved_questions_with_salience()
-    )
+    ripened = pick_ripened_question(self_store.get_unresolved_questions_with_salience())
     if ripened is not None:
         try:
-            ripened_block = await build_ripened_question_block(
-                self_store,
-                memory,
-                ripened,
-                relationship_store=question_relationship_store,
-                notion_store=get_notion_store(),
-                now=now,
-            ) or ""
+            ripened_block = (
+                await build_ripened_question_block(
+                    self_store,
+                    memory,
+                    ripened,
+                    relationship_store=question_relationship_store,
+                    notion_store=get_notion_store(),
+                    now=now,
+                )
+                or ""
+            )
         except Exception:
             ripened_block = ""
 
@@ -1184,7 +1173,8 @@ async def _handle_introspect(
 
         cutoff = now - timedelta(days=14)
         recent_episodes = [
-            ep for ep in all_episodes
+            ep
+            for ep in all_episodes
             if _parse_episode_time(ep.start_time) is not None
             and _parse_episode_time(ep.start_time) >= cutoff  # type: ignore[operator]
         ]
@@ -1195,8 +1185,7 @@ async def _handle_introspect(
                 if memory.private_ids(ep.memory_ids):
                     mark_private_text(summary)
                 episode_lines.append(
-                    f"- [{ep.id}] {summary}"
-                    f" ({len(ep.memory_ids)} memories)"
+                    f"- [{ep.id}] {summary} ({len(ep.memory_ids)} memories)"
                 )
     except Exception:
         pass
@@ -1276,7 +1265,7 @@ def _parse_episode_time(timestamp: str) -> datetime | None:
     """Parse episode timestamp string to datetime."""
     try:
         parsed = datetime.fromisoformat(timestamp)
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         return None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone_utils.app_timezone())
@@ -1319,13 +1308,9 @@ async def _handle_consider_them(
     if rel.shared_episode_ids:
         relationship_summary += f", {episode_words(len(rel.shared_episode_ids))}"
     if preferred_topics:
-        relationship_summary += (
-            f", preferred_topics={','.join(preferred_topics[:2])}"
-        )
+        relationship_summary += f", preferred_topics={','.join(preferred_topics[:2])}"
     if sensitive_topics:
-        relationship_summary += (
-            f", sensitive_topics={','.join(sensitive_topics[:2])}"
-        )
+        relationship_summary += f", sensitive_topics={','.join(sensitive_topics[:2])}"
     if rel.last_interaction:
         last_interaction = _last_interaction_words(rel.last_interaction, now)
         if last_interaction:
@@ -1373,10 +1358,12 @@ async def _handle_consider_them(
             data_lines.append(f"- [{question['id']}] {question['question']}")
     data = "\n".join(data_lines)
     person_notions = sorted(
-        (
-            notion for notion in _list_notions_safe() if notion.person_id == person
+        (notion for notion in _list_notions_safe() if notion.person_id == person),
+        key=lambda notion: (
+            -notion.confidence,
+            -notion.reinforcement_count,
+            notion.label,
         ),
-        key=lambda notion: (-notion.confidence, -notion.reinforcement_count, notion.label),
     )
     if person_notions:
         impression_lines = [f"Impressions of {person}:"]
@@ -1406,10 +1393,12 @@ def _handle_pause() -> str:
     """Authenticity check with consistent data+scaffold format."""
     data = "Self-check triggered."
     convictions = sorted(
-        (
-            notion for notion in _list_notions_safe() if is_conviction(notion)
+        (notion for notion in _list_notions_safe() if is_conviction(notion)),
+        key=lambda notion: (
+            -notion.confidence,
+            -notion.reinforcement_count,
+            notion.label,
         ),
-        key=lambda notion: (-notion.confidence, -notion.reinforcement_count, notion.label),
     )
     if convictions:
         lines = [data, "Your convictions:"]

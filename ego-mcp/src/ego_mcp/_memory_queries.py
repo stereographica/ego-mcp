@@ -104,7 +104,6 @@ def _collect_involuntary_persons(
     return persons
 
 
-
 def _max_link_confidence(memory: Memory) -> float:
     return max((link.confidence for link in memory.linked_ids), default=0.0)
 
@@ -264,7 +263,9 @@ async def _query_semantic_results(
     batches = (
         [{}]
         if allowed_ids is None
-        else [{"ids": list(batch)} for batch in batched(allowed_ids, _MAX_IDS_PER_QUERY)]
+        else [
+            {"ids": list(batch)} for batch in batched(allowed_ids, _MAX_IDS_PER_QUERY)
+        ]
     )
     results: list[MemorySearchResult] = []
     for batch in batches:
@@ -517,9 +518,7 @@ async def recall(
     if collection.count() == 0:
         return []
 
-    conditions = RecallFilter(
-        valence_range=valence_range, arousal_range=arousal_range
-    )
+    conditions = RecallFilter(valence_range=valence_range, arousal_range=arousal_range)
     explicit_filters = bool(emotion_filter or category_filter or date_from or date_to)
     if explicit_filters:
         results = await search(
@@ -598,18 +597,22 @@ async def recall(
                         similarities, k=len(embedded_ids)
                     )
                     hopfield_scores = {
-                        result.memory_id: result.hopfield_score for result in hopfield_results
+                        result.memory_id: result.hopfield_score
+                        for result in hopfield_results
                     }
 
-                    id_to_semantic = {result.memory.id: result for result in candidate_pool}
+                    id_to_semantic = {
+                        result.memory.id: result for result in candidate_pool
+                    }
                     merged: list[MemorySearchResult] = []
                     for hopfield_result in hopfield_results:
                         semantic_result = id_to_semantic.get(hopfield_result.memory_id)
                         if semantic_result is None:
                             continue
-                        blended_score = semantic_result.score * 0.6 + (
-                            1.0 - hopfield_result.hopfield_score
-                        ) * 0.4
+                        blended_score = (
+                            semantic_result.score * 0.6
+                            + (1.0 - hopfield_result.hopfield_score) * 0.4
+                        )
                         merged.append(
                             MemorySearchResult(
                                 memory=semantic_result.memory,
@@ -683,7 +686,9 @@ async def recall(
     store._last_recall_metadata = {
         "fuzzy_recall_count": sum(1 for result in base_results if result.decay < 0.5),
         "proust_triggered": proust_result is not None,
-        "proust_memory_id": proust_result.memory.id if proust_result is not None else None,
+        "proust_memory_id": proust_result.memory.id
+        if proust_result is not None
+        else None,
         "proust_memory_decay": (
             proust_result.decay if proust_result is not None else None
         ),
@@ -742,7 +747,7 @@ def list_anticipations(
             where={"anticipated_at": {"$ne": ""}},
             include=["documents", "metadatas"],
         )
-    except (KeyError, TypeError, ValueError):
+    except KeyError, TypeError, ValueError:
         results = collection.get(
             limit=total,
             include=["documents", "metadatas"],

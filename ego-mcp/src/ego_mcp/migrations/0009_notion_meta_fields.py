@@ -25,7 +25,7 @@ def up(data_dir: Path) -> None:
 
     try:
         data = json.loads(notions_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return
 
     if not isinstance(data, dict):

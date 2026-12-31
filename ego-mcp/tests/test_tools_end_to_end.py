@@ -184,9 +184,7 @@ async def test_forget_removes_every_copy_of_the_text(
     config: EgoConfig, workspace: Path
 ) -> None:
     secret = "a thought that should be gone"
-    memory_id = await remember(
-        secret, category="introspection", shared_with="Alice"
-    )
+    memory_id = await remember(secret, category="introspection", shared_with="Alice")
     files = [path for path in workspace.rglob("*") if path.is_file()]
     assert any(secret in path.read_text() for path in files)
 
@@ -219,7 +217,11 @@ async def test_forget_leaves_no_reference_to_the_memory(memory: MemoryStore) -> 
     memory._ensure_connected().update(
         ids=[kept],
         metadatas=[
-            {"linked_ids": json.dumps([{"target_id": forgotten, "link_type": "related"}])}
+            {
+                "linked_ids": json.dumps(
+                    [{"target_id": forgotten, "link_type": "related"}]
+                )
+            }
         ],
     )
     notions = server_mod._get_notion_store()

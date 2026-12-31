@@ -20,7 +20,7 @@ ANTICIPATION_PRESENT_PROBABILITY = 0.5
 def _clamp_importance(importance: int) -> int:
     try:
         value = int(importance)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         value = 3
     return max(1, min(5, value))
 
@@ -28,7 +28,7 @@ def _clamp_importance(importance: int) -> int:
 def _parse_target(anticipated_at: str) -> datetime | None:
     try:
         target = datetime.fromisoformat(anticipated_at)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
     return timezone_utils.localize(target)
 
@@ -51,7 +51,10 @@ def anticipation_band(anticipated_at: str, importance: int, now: datetime) -> st
     if delta.total_seconds() / 3600 <= ANTICIPATION_IMMINENT_HOURS:
         return "imminent"
     days_until = delta.total_seconds() / 86400
-    if anticipation_salience(importance, days_until) >= ANTICIPATION_APPROACHING_THRESHOLD:
+    if (
+        anticipation_salience(importance, days_until)
+        >= ANTICIPATION_APPROACHING_THRESHOLD
+    ):
         return "approaching"
     return "distant"
 

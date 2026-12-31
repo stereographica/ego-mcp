@@ -235,9 +235,7 @@ def test_spread_for_dispersion_helper_is_self_consistent(target: float) -> None:
 
 
 def test_clearly_separated_halves_produce_one_drift_item() -> None:
-    items = _compute(
-        _one_notion_snapshot(_fan(0.0, 0.02), _fan(WIDE_ANGLE, 0.02))
-    )
+    items = _compute(_one_notion_snapshot(_fan(0.0, 0.02), _fan(WIDE_ANGLE, 0.02)))
     assert len(items) == 1
     item = items[0]
     assert item["key"] == f"drift:notion_a:{TODAY}"
@@ -288,9 +286,7 @@ def test_ratio_threshold_boundary(dispersion: float, expected_items: int) -> Non
     # exactly at dispersion = 0.20.
     angle = _angle_for_distance(0.30)
     spread = _spread_for_dispersion(dispersion)
-    items = _compute(
-        _one_notion_snapshot(_fan(0.0, spread), _fan(angle, spread))
-    )
+    items = _compute(_one_notion_snapshot(_fan(0.0, spread), _fan(angle, spread)))
     assert len(items) == expected_items
 
 
@@ -375,7 +371,9 @@ def test_missing_embeddings_block_disables_drift_but_not_stale() -> None:
 # --- newest_source_memory_id ------------------------------------------------
 
 
-def test_newest_source_memory_id_is_the_newer_half_member_nearest_its_centroid() -> None:
+def test_newest_source_memory_id_is_the_newer_half_member_nearest_its_centroid() -> (
+    None
+):
     spread = 0.5
     snapshot = _one_notion_snapshot(_fan(0.0, 0.02), _fan(WIDE_ANGLE, spread))
     items = _compute(snapshot)
@@ -400,7 +398,9 @@ def test_newest_source_memory_id_breaks_ties_towards_the_newest_memory() -> None
     [(44.9, 0), (45.0, 1), (45.5, 1), (200.0, 1)],
 )
 def test_stale_conviction_day_boundary(days: float, expected_items: int) -> None:
-    items = _compute(_snapshot([], [_conviction("notion_a", days_since_reinforced=days)], {}))
+    items = _compute(
+        _snapshot([], [_conviction("notion_a", days_since_reinforced=days)], {})
+    )
     assert len(items) == expected_items
 
 
@@ -486,7 +486,9 @@ def test_drift_precedence_holds_even_when_the_drift_item_loses_its_slot() -> Non
     for index, distance in enumerate([1.0, 0.9, 0.8]):
         notion_id = f"notion_strong_{index}"
         angle = _angle_for_distance(distance)
-        part_memories, part_embeddings, ids = _sources(notion_id, [0.0] * 3 + [angle] * 3)
+        part_memories, part_embeddings, ids = _sources(
+            notion_id, [0.0] * 3 + [angle] * 3
+        )
         memories.extend(part_memories)
         embeddings.update(part_embeddings)
         notions.append(_notion(notion_id, ids))
@@ -510,7 +512,9 @@ def test_drift_items_are_capped_and_ordered_by_distance_descending() -> None:
     for index, distance in enumerate([0.40, 1.00, 0.60, 0.80, 0.25]):
         notion_id = f"notion_{index}"
         angle = _angle_for_distance(distance)
-        part_memories, part_embeddings, ids = _sources(notion_id, [0.0] * 3 + [angle] * 3)
+        part_memories, part_embeddings, ids = _sources(
+            notion_id, [0.0] * 3 + [angle] * 3
+        )
         memories.extend(part_memories)
         embeddings.update(part_embeddings)
         notions.append(_notion(notion_id, ids))
@@ -612,7 +616,9 @@ def test_stats_report_candidate_counts() -> None:
     for index, distance in enumerate([1.0, 0.9, 0.8, 0.7]):
         notion_id = f"notion_{index}"
         angle = _angle_for_distance(distance)
-        part_memories, part_embeddings, ids = _sources(notion_id, [0.0] * 3 + [angle] * 3)
+        part_memories, part_embeddings, ids = _sources(
+            notion_id, [0.0] * 3 + [angle] * 3
+        )
         memories.extend(part_memories)
         embeddings.update(part_embeddings)
         notions.append(_notion(notion_id, ids))

@@ -172,7 +172,7 @@ def _load_person_memory_ids(memory: MemoryStore) -> dict[str, set[str]]:
     relationships_path = Path(memory.data_dir) / "relationships" / "models.json"
     try:
         raw_payload = json.loads(relationships_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         raw_payload = {}
     if not isinstance(raw_payload, dict):
         raw_payload = {}
@@ -301,7 +301,8 @@ async def _handle_consolidate(
     if notion_store is not None:
         person_memory_ids = _load_person_memory_ids(memory)
         existing_clusters = {
-            tuple(sorted(notion.source_memory_ids)) for notion in notion_store.list_all()
+            tuple(sorted(notion.source_memory_ids))
+            for notion in notion_store.list_all()
         }
         for cluster in stats.detected_clusters:
             normalized_cluster = tuple(sorted(cluster))
@@ -320,7 +321,9 @@ async def _handle_consolidate(
             if is_ephemeral_cluster(cluster_memories):
                 continue
             notion = generate_notion_from_cluster(cluster_memories)
-            notion.person_id = infer_person_id(notion.source_memory_ids, person_memory_ids)
+            notion.person_id = infer_person_id(
+                notion.source_memory_ids, person_memory_ids
+            )
             notion_store.save(notion)
             created_notion_ids.append(notion.id)
             created_notion_confidences[notion.id] = notion.confidence
@@ -330,7 +333,9 @@ async def _handle_consolidate(
                 decayed_notion_ids.append(notion_id)
                 loaded_notion = notion_store.get_by_id(notion_id)
                 if loaded_notion is not None:
-                    created_notion_confidences[loaded_notion.id] = loaded_notion.confidence
+                    created_notion_confidences[loaded_notion.id] = (
+                        loaded_notion.confidence
+                    )
             elif outcome == "pruned":
                 pruned_notion_ids.append(notion_id)
         for component in notion_store.find_duplicate_components():
@@ -370,7 +375,11 @@ async def _handle_consolidate(
 
     # Dead link detection (skip if workspace_dir is not configured)
     dead_links: list[DeadLink] = []
-    if config is not None and config.workspace_dir is not None and notion_store is not None:
+    if (
+        config is not None
+        and config.workspace_dir is not None
+        and notion_store is not None
+    ):
         try:
             dead_links = find_dead_links(notion_store, config.workspace_dir)
         except Exception:
@@ -515,7 +524,9 @@ async def _handle_consolidate(
             dead_link_lines.append(
                 f"  {dl.notion_id}.{dl.meta_key} ({dl.link_type}): {targets}"
             )
-        base += f"\nDead links found ({len(dead_links)}):\n" + "\n".join(dead_link_lines)
+        base += f"\nDead links found ({len(dead_links)}):\n" + "\n".join(
+            dead_link_lines
+        )
     if coretrieval_presented:
         # Before the merge block on purpose: merge asks "is this the same thing",
         # co-retrieval asks "is there a relation" — two different questions (P1 D3).
@@ -543,7 +554,9 @@ async def _handle_consolidate(
         lines.append(f"  A: {candidate.snippet_a}")
         lines.append(f"  B: {candidate.snippet_b}")
     lines.append("")
-    lines.append("Review each pair with recall. If one is redundant, use forget to remove it.")
+    lines.append(
+        "Review each pair with recall. If one is redundant, use forget to remove it."
+    )
     lines.append("If both have value, consider which perspective to keep.")
     return "\n".join(lines)
 
@@ -575,7 +588,9 @@ async def _handle_forget(memory: MemoryStore, args: dict[str, Any]) -> str:
         try:
             removed = sync.remove_memory(memory_id, deleted.content)
             if removed:
-                sync_note = "\nWorkspace sync: removed matching entries from memory logs."
+                sync_note = (
+                    "\nWorkspace sync: removed matching entries from memory logs."
+                )
         except OSError as exc:
             logger.warning("Workspace memory removal failed: %s", exc)
 
@@ -888,6 +903,7 @@ def _handle_curate_notions_meta(
     config: EgoConfig | None,
 ) -> str:
     """Handle add_meta, update_meta, remove_meta actions."""
+
     def _compose(data: str) -> str:
         return compose_response(data, SCAFFOLD_CURATE_NOTIONS)
 
@@ -912,9 +928,13 @@ def _handle_curate_notions_meta(
             return _compose("Error: meta_value is required for add_meta.")
 
         if meta_key in notion.meta_fields:
-            return _compose(f"Error: meta_field '{meta_key}' already exists. Use update_meta to modify.")
+            return _compose(
+                f"Error: meta_field '{meta_key}' already exists. Use update_meta to modify."
+            )
 
-        meta_field = _validate_and_build_meta_field(meta_type, meta_value, notion_store, config, owner_notion_id=notion_id)
+        meta_field = _validate_and_build_meta_field(
+            meta_type, meta_value, notion_store, config, owner_notion_id=notion_id
+        )
         if isinstance(meta_field, str):
             return _compose(meta_field)
 
@@ -929,11 +949,15 @@ def _handle_curate_notions_meta(
             return _compose("Error: meta_value is required for update_meta.")
 
         if meta_key not in notion.meta_fields:
-            return _compose(f"Error: meta_field '{meta_key}' does not exist. Use add_meta to create.")
+            return _compose(
+                f"Error: meta_field '{meta_key}' does not exist. Use add_meta to create."
+            )
 
         existing = notion.meta_fields[meta_key]
         meta_type = existing["type"]
-        meta_field = _validate_and_build_meta_field(meta_type, meta_value, notion_store, config, owner_notion_id=notion_id)
+        meta_field = _validate_and_build_meta_field(
+            meta_type, meta_value, notion_store, config, owner_notion_id=notion_id
+        )
         if isinstance(meta_field, str):
             return _compose(meta_field)
 
@@ -1012,8 +1036,7 @@ def _validate_and_build_meta_field(
     if meta_type == "notion_ids":
         if not isinstance(meta_value, list):
             return (
-                "Error: meta_value must be an array of notion_ids "
-                "for notion_ids type."
+                "Error: meta_value must be an array of notion_ids for notion_ids type."
             )
         validated_ids: list[str] = []
         for item in meta_value:

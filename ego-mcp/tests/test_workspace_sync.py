@@ -69,7 +69,9 @@ class TestWorkspaceMemorySync:
         daily = (tmp_path / "memory" / "2026-02-20.md").read_text(encoding="utf-8")
         assert daily.count("[id:mem_dup]") == 1
 
-    def test_remove_memory_removes_marker_line_from_daily_log(self, tmp_path: Path) -> None:
+    def test_remove_memory_removes_marker_line_from_daily_log(
+        self, tmp_path: Path
+    ) -> None:
         sync = WorkspaceMemorySync(tmp_path)
         daily = tmp_path / "memory" / "2026-02-20.md"
         daily.parent.mkdir(parents=True, exist_ok=True)
@@ -87,7 +89,9 @@ class TestWorkspaceMemorySync:
         assert "[id:mem_drop]" not in content
         assert "[id:mem_keep]" in content
 
-    def test_remove_memory_returns_false_when_marker_missing(self, tmp_path: Path) -> None:
+    def test_remove_memory_returns_false_when_marker_missing(
+        self, tmp_path: Path
+    ) -> None:
         sync = WorkspaceMemorySync(tmp_path)
         daily = tmp_path / "memory" / "2026-02-20.md"
         daily.parent.mkdir(parents=True, exist_ok=True)
@@ -99,7 +103,9 @@ class TestWorkspaceMemorySync:
         assert changed is False
         assert daily.read_text(encoding="utf-8") == original
 
-    def test_remove_memory_returns_false_when_files_missing(self, tmp_path: Path) -> None:
+    def test_remove_memory_returns_false_when_files_missing(
+        self, tmp_path: Path
+    ) -> None:
         sync = WorkspaceMemorySync(tmp_path)
 
         changed = sync.remove_memory("mem_missing", "irrelevant")

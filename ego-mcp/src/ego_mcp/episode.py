@@ -177,7 +177,5 @@ class EpisodeStore:
             results["ids"], results["documents"], results["metadatas"]
         ):
             episodes.append(Episode.from_metadata(eid, doc, meta))
-        episodes.sort(
-            key=lambda e: timezone_utils.sort_key(e.start_time), reverse=True
-        )
+        episodes.sort(key=lambda e: timezone_utils.sort_key(e.start_time), reverse=True)
         return episodes[:limit]

@@ -51,7 +51,9 @@ def test_write_lens_file_creates_directory_and_returns_path(tmp_path: Path) -> N
 
 def test_write_lens_file_leaves_no_temp_file(tmp_path: Path) -> None:
     write_lens_file(tmp_path, _file())
-    leftovers = [p.name for p in (tmp_path / "derived").iterdir() if p.name.startswith(".")]
+    leftovers = [
+        p.name for p in (tmp_path / "derived").iterdir() if p.name.startswith(".")
+    ]
     assert leftovers == []
 
 
@@ -70,7 +72,9 @@ def test_write_lens_file_is_atomic_on_replace_failure(
         write_lens_file(tmp_path, _file(items=[{"key": "new"}]))
 
     assert (tmp_path / "derived" / "recurrence.json").read_bytes() == before
-    leftovers = [p.name for p in (tmp_path / "derived").iterdir() if p.name.startswith(".")]
+    leftovers = [
+        p.name for p in (tmp_path / "derived").iterdir() if p.name.startswith(".")
+    ]
     assert leftovers == []
 
 
@@ -118,15 +122,36 @@ def _write_raw(tmp_path: Path, lens: str, text: str) -> None:
         pytest.param("{not json", id="broken_json"),
         pytest.param("[1, 2, 3]", id="not_an_object"),
         pytest.param(
-            json.dumps({"schema": 2, "lens": "recurrence", "valid_until": "2099-01-01T00:00:00+09:00", "items": []}),
+            json.dumps(
+                {
+                    "schema": 2,
+                    "lens": "recurrence",
+                    "valid_until": "2099-01-01T00:00:00+09:00",
+                    "items": [],
+                }
+            ),
             id="schema_mismatch",
         ),
         pytest.param(
-            json.dumps({"schema": 1, "lens": "dreams", "valid_until": "2099-01-01T00:00:00+09:00", "items": []}),
+            json.dumps(
+                {
+                    "schema": 1,
+                    "lens": "dreams",
+                    "valid_until": "2099-01-01T00:00:00+09:00",
+                    "items": [],
+                }
+            ),
             id="lens_mismatch",
         ),
         pytest.param(
-            json.dumps({"schema": 1, "lens": "recurrence", "valid_until": "not-a-date", "items": []}),
+            json.dumps(
+                {
+                    "schema": 1,
+                    "lens": "recurrence",
+                    "valid_until": "not-a-date",
+                    "items": [],
+                }
+            ),
             id="unparsable_valid_until",
         ),
         pytest.param(
@@ -134,11 +159,25 @@ def _write_raw(tmp_path: Path, lens: str, text: str) -> None:
             id="missing_valid_until",
         ),
         pytest.param(
-            json.dumps({"schema": 1, "lens": "recurrence", "valid_until": "2026-09-16T02:00:00+09:00", "items": []}),
+            json.dumps(
+                {
+                    "schema": 1,
+                    "lens": "recurrence",
+                    "valid_until": "2026-09-16T02:00:00+09:00",
+                    "items": [],
+                }
+            ),
             id="expired",
         ),
         pytest.param(
-            json.dumps({"schema": 1, "lens": "recurrence", "valid_until": "2099-01-01T00:00:00+09:00", "items": {}}),
+            json.dumps(
+                {
+                    "schema": 1,
+                    "lens": "recurrence",
+                    "valid_until": "2099-01-01T00:00:00+09:00",
+                    "items": {},
+                }
+            ),
             id="items_not_a_list",
         ),
     ],
@@ -175,7 +214,14 @@ def test_read_lens_file_skips_bad_items_individually(tmp_path: Path) -> None:
                 "generated_at": NOW.isoformat(),
                 "valid_until": (NOW + timedelta(hours=5)).isoformat(),
                 "source": {"memory_count": 1},
-                "items": ["nope", 7, {"no_key": 1}, {"key": ""}, {"key": 5}, {"key": "ok"}],
+                "items": [
+                    "nope",
+                    7,
+                    {"no_key": 1},
+                    {"key": ""},
+                    {"key": 5},
+                    {"key": "ok"},
+                ],
             }
         ),
     )
@@ -199,7 +245,11 @@ def test_reader_items_preserve_file_order(tmp_path: Path) -> None:
         _file(items=[{"key": "c"}, {"key": "a"}, {"key": "b"}]),
     )
     reader = DerivedReader(tmp_path)
-    assert [item["key"] for item in reader.items("recurrence", now=NOW)] == ["c", "a", "b"]
+    assert [item["key"] for item in reader.items("recurrence", now=NOW)] == [
+        "c",
+        "a",
+        "b",
+    ]
 
 
 def test_reader_items_exclude_surfaced(tmp_path: Path) -> None:

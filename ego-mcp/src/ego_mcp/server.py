@@ -230,6 +230,7 @@ def _handle_curate_notions(
 
 def _handle_configure_desires(config: EgoConfig, args: dict[str, Any]) -> str:
     from ego_mcp.desire_catalog import desire_catalog_settings_path
+
     catalog_path = desire_catalog_settings_path(config.data_dir)
     return _handle_configure_desires_impl(str(catalog_path), args)
 
@@ -335,10 +336,10 @@ async def _completion_log_context(
     trace = latest.emotional_trace
     extra.update(
         {
-        "emotion_primary": trace.primary.value,
-        "emotion_intensity": float(trace.intensity),
-        "valence": float(trace.valence),
-        "arousal": float(trace.arousal),
+            "emotion_primary": trace.primary.value,
+            "emotion_intensity": float(trace.intensity),
+            "valence": float(trace.valence),
+            "arousal": float(trace.arousal),
         }
     )
     if trace.body_state and trace.body_state.time_phase:
@@ -529,7 +530,16 @@ async def _dispatch(
 
 def init_server(config: EgoConfig | None = None) -> None:
     """Initialize all dependencies. Called from main() or tests."""
-    global _config, _memory, _desire, _episodes, _consolidation, _workspace_sync, _notions, _impulse, _signal_cache
+    global \
+        _config, \
+        _memory, \
+        _desire, \
+        _episodes, \
+        _consolidation, \
+        _workspace_sync, \
+        _notions, \
+        _impulse, \
+        _signal_cache
 
     if config is None:
         config = EgoConfig.from_env()

@@ -52,9 +52,7 @@ def _isolate_handler(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _no_ripening(*_args: Any, **_kwargs: Any) -> Any:
         return type("Stats", (), {"fed_questions": 0, "deposits": 0})()
 
-    monkeypatch.setattr(
-        backend_handlers_mod, "feed_ripening_questions", _no_ripening
-    )
+    monkeypatch.setattr(backend_handlers_mod, "feed_ripening_questions", _no_ripening)
     monkeypatch.setattr(timezone_utils, "now", lambda: NOW)
     reset_tool_metadata()
 

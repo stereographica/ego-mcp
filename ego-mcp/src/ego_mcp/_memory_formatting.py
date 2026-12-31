@@ -9,7 +9,9 @@ from ego_mcp import timezone_utils
 from ego_mcp.types import Memory
 
 _LATIN_KEYWORD_RE = re.compile(r"[A-Za-z]{4,}")
-_CJK_KEYWORD_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]{2,}")
+_CJK_KEYWORD_RE = re.compile(
+    r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]{2,}"
+)
 
 
 def _approx_time(timestamp: str, now: datetime | None = None) -> str:
@@ -39,7 +41,9 @@ def _approx_time(timestamp: str, now: datetime | None = None) -> str:
 
 def _extract_keywords(content: str, max_keywords: int = 5) -> str:
     keywords: set[str] = set()
-    keywords.update(match.group(0).lower() for match in _LATIN_KEYWORD_RE.finditer(content))
+    keywords.update(
+        match.group(0).lower() for match in _LATIN_KEYWORD_RE.finditer(content)
+    )
     keywords.update(match.group(0) for match in _CJK_KEYWORD_RE.finditer(content))
     unique = sorted(keywords, key=lambda word: (-len(word), word))
     return ", ".join(unique[:max_keywords]) or "fragments"
@@ -61,7 +65,9 @@ def format_memory_by_decay(
             f"importance: {memory.importance}",
         ]
         if memory.emotional_trace.secondary:
-            details.insert(1, f"undercurrent: {memory.emotional_trace.secondary[0].value}")
+            details.insert(
+                1, f"undercurrent: {memory.emotional_trace.secondary[0].value}"
+            )
         if memory.tags:
             details.append(f"tags: {', '.join(memory.tags)}")
         if memory.is_private:

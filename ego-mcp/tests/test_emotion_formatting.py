@@ -141,13 +141,17 @@ class TestSecondaryWeightedCounts:
 
 class TestValenceArousalToImpression:
     def test_high_valence_high_arousal(self) -> None:
-        assert _valence_arousal_to_impression(0.5, 0.7) == "an energetic, fulfilling month"
+        assert (
+            _valence_arousal_to_impression(0.5, 0.7) == "an energetic, fulfilling month"
+        )
 
     def test_high_valence_low_arousal(self) -> None:
         assert _valence_arousal_to_impression(0.5, 0.3) == "a quietly content month"
 
     def test_low_valence_high_arousal(self) -> None:
-        assert _valence_arousal_to_impression(-0.5, 0.7) == "a turbulent, unsettled month"
+        assert (
+            _valence_arousal_to_impression(-0.5, 0.7) == "a turbulent, unsettled month"
+        )
 
     def test_low_valence_low_arousal(self) -> None:
         assert _valence_arousal_to_impression(-0.5, 0.3) == "a heavy, draining month"
@@ -192,8 +196,7 @@ class TestTruncation:
             "more reflection Still open: final unfinished thing."
         )
         assert (
-            _tail_quote_for_introspection(text)
-            == "Still open: final unfinished thing."
+            _tail_quote_for_introspection(text) == "Still open: final unfinished thing."
         )
 
     def test_tail_quote_matches_marker_case_insensitively(self) -> None:
@@ -249,7 +252,9 @@ class TestFormatRecentEmotionLayer:
             _make_memory(id="r1", content="one", hours_ago=2, intensity=0.3),
             _make_memory(id="r2", content="two", hours_ago=4, intensity=0.2),
             _make_memory(id="r3", content="three", hours_ago=6, intensity=0.1),
-            _make_memory(id="peak", content="peak moment", hours_ago=50, intensity=0.99),
+            _make_memory(
+                id="peak", content="peak moment", hours_ago=50, intensity=0.99
+            ),
         ]
         result = _format_recent_emotion_layer(memories, NOW)
         assert "peak moment" in result
@@ -382,7 +387,9 @@ class TestFormatMonthEmotionLayer:
 
     def test_peak_and_end_memories(self) -> None:
         low = _make_memory(id="low", hours_ago=72, content="mundane day", intensity=0.2)
-        high = _make_memory(id="high", hours_ago=48, content="incredible event", intensity=0.95)
+        high = _make_memory(
+            id="high", hours_ago=48, content="incredible event", intensity=0.95
+        )
         recent = _make_memory(id="end", hours_ago=12, content="calming end")
         result = _format_month_emotion_layer([low, high, recent], NOW)
         assert "Peak:" in result

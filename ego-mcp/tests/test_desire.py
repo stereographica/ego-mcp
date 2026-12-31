@@ -186,7 +186,9 @@ class TestDesireRebalance:
     def test_0002_desire_rebalance_resets_last_satisfied_near_now(
         self, tmp_path: Path
     ) -> None:
-        migration_mod = importlib.import_module("ego_mcp.migrations.0002_desire_rebalance")
+        migration_mod = importlib.import_module(
+            "ego_mcp.migrations.0002_desire_rebalance"
+        )
         data_dir = tmp_path
         desires_path = data_dir / "desires.json"
         old_time = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
@@ -223,7 +225,9 @@ class TestDesireRebalance:
         assert migrated["expression"]["boost"] == 0.0
 
     def test_0002_desire_rebalance_noop_when_file_missing(self, tmp_path: Path) -> None:
-        migration_mod = importlib.import_module("ego_mcp.migrations.0002_desire_rebalance")
+        migration_mod = importlib.import_module(
+            "ego_mcp.migrations.0002_desire_rebalance"
+        )
 
         migration_mod.up(tmp_path)
 
@@ -264,7 +268,9 @@ class TestDesirePersistence:
         catalog_path = desire_catalog_settings_path(tmp_path)
         payload = default_desire_catalog().model_dump(mode="json")
         catalog_path.parent.mkdir(parents=True, exist_ok=True)
-        catalog_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        catalog_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
 
         state_path = tmp_path / "desire_state.json"
         state_path.write_text(
@@ -340,7 +346,9 @@ class TestDesireCatalog:
         payload = default_desire_catalog().model_dump(mode="json")
         del payload["fixed_desires"]["social_thirst"]
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
 
         catalog = load_desire_catalog(path)
         engine = DesireEngine.from_data_dir(tmp_path)
@@ -350,12 +358,16 @@ class TestDesireCatalog:
         with pytest.raises(ValueError, match="Unknown desire: social_thirst"):
             engine.satisfy("social_thirst")
 
-    def test_load_catalog_reports_json_decode_error_with_location(self, tmp_path: Path) -> None:
+    def test_load_catalog_reports_json_decode_error_with_location(
+        self, tmp_path: Path
+    ) -> None:
         path = desire_catalog_settings_path(tmp_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("{broken", encoding="utf-8")
 
-        with pytest.raises(DesireConfigurationError, match="JSON decode error at line 1 column 2"):
+        with pytest.raises(
+            DesireConfigurationError, match="JSON decode error at line 1 column 2"
+        ):
             load_desire_catalog(path)
 
     def test_load_catalog_reports_validation_paths(self, tmp_path: Path) -> None:
@@ -363,7 +375,9 @@ class TestDesireCatalog:
         payload = default_desire_catalog().model_dump(mode="json")
         payload["fixed_desires"]["curiosity"]["implicit_satisfaction"]["recall"] = 1.5
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
 
         with pytest.raises(
             DesireConfigurationError,
@@ -385,7 +399,9 @@ class TestDesireCatalog:
 
         monkeypatch.setattr("builtins.open", raise_os_error)
 
-        with pytest.raises(DesireConfigurationError, match="Failed to read desire catalog"):
+        with pytest.raises(
+            DesireConfigurationError, match="Failed to read desire catalog"
+        ):
             load_desire_catalog(path)
 
     def test_custom_fixed_desire_participates_in_levels_and_blending(
@@ -406,7 +422,9 @@ class TestDesireCatalog:
             "implicit_satisfaction": {"recall": 0.25},
         }
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
 
         engine = DesireEngine.from_data_dir(tmp_path)
         engine._state["novelty_drive"]["last_satisfied"] = (
@@ -433,7 +451,9 @@ class TestDesireCatalog:
         payload = default_desire_catalog().model_dump(mode="json")
         del payload["fixed_desires"]["cognitive_coherence"]
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
 
         engine = DesireEngine.from_data_dir(tmp_path)
         old_time = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
@@ -461,7 +481,9 @@ class TestImplicitSatisfaction:
 
         engine.satisfy_implicit("recall")
 
-        info_last = datetime.fromisoformat(engine._state["information_hunger"]["last_satisfied"])
+        info_last = datetime.fromisoformat(
+            engine._state["information_hunger"]["last_satisfied"]
+        )
         cur_last = datetime.fromisoformat(engine._state["curiosity"]["last_satisfied"])
         if info_last.tzinfo is None:
             info_last = info_last.replace(tzinfo=timezone.utc)
@@ -508,7 +530,9 @@ class TestImplicitSatisfaction:
         mapped_qualities.append(REMEMBER_INTROSPECTION_IMPLICIT_SATISFACTION[1])
 
         assert mapped_qualities
-        assert all(0.0 < quality < explicit_default_quality for quality in mapped_qualities)
+        assert all(
+            0.0 < quality < explicit_default_quality for quality in mapped_qualities
+        )
 
 
 class TestEmergentDesires:
@@ -560,9 +584,7 @@ class TestEmergentDesires:
             "satisfaction_quality": 0.5,
             "boost": 0.0,
             "is_emergent": True,
-            "created": (
-                datetime.now(timezone.utc) - timedelta(hours=12)
-            ).isoformat(),
+            "created": (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat(),
             "satisfaction_hours": 24.0,
         }
 
@@ -666,9 +688,7 @@ class TestEmergentDesires:
             "satisfaction_quality": 0.5,
             "boost": 0.0,
             "is_emergent": True,
-            "created": (
-                datetime.now(timezone.utc) - timedelta(hours=20)
-            ).isoformat(),
+            "created": (datetime.now(timezone.utc) - timedelta(hours=20)).isoformat(),
             "satisfaction_hours": 24.0,
         }
 
@@ -690,9 +710,7 @@ class TestEmergentDesires:
             "satisfaction_quality": 0.5,
             "boost": 0.0,
             "is_emergent": True,
-            "created": (
-                datetime.now(timezone.utc) - timedelta(hours=80)
-            ).isoformat(),
+            "created": (datetime.now(timezone.utc) - timedelta(hours=80)).isoformat(),
             "satisfaction_hours": 24.0,
         }
 
@@ -708,7 +726,9 @@ class TestEmergentDesires:
         for name, state in engine._state.items():
             if not state.get("is_emergent", False):
                 assert state.get("ema_level") == 0.5, f"{name} missing ema_level"
-                assert state.get("ema_updated_at") == "", f"{name} missing ema_updated_at"
+                assert state.get("ema_updated_at") == "", (
+                    f"{name} missing ema_updated_at"
+                )
 
     def test_ema_levels_property(self, engine: DesireEngine) -> None:
         """ema_levels property returns dict of {name: float}."""
@@ -787,7 +807,9 @@ class TestEmergentDesires:
 
         engine2 = DesireEngine.from_data_dir(engine._state_path.parent)
         assert engine2._state["curiosity"]["ema_level"] == 0.65
-        assert engine2._state["curiosity"]["ema_updated_at"] == "2026-01-01T00:00:00+00:00"
+        assert (
+            engine2._state["curiosity"]["ema_updated_at"] == "2026-01-01T00:00:00+00:00"
+        )
 
     def test_ema_first_call_uses_empty_updated_at(self, engine: DesireEngine) -> None:
         """When ema_updated_at is empty string, EMA should be updated on first call."""
@@ -813,9 +835,7 @@ class TestEmergentDesires:
             "satisfaction_quality": 0.8,
             "boost": 0.0,
             "is_emergent": True,
-            "created": (
-                datetime.now(timezone.utc) - timedelta(days=10)
-            ).isoformat(),
+            "created": (datetime.now(timezone.utc) - timedelta(days=10)).isoformat(),
             "satisfaction_hours": 24.0,
         }
 
@@ -830,9 +850,7 @@ def _memory_with_emotion(
     valence: float,
     hours_ago: float = 1.0,
 ) -> Memory:
-    ts = (
-        datetime.now(timezone.utc) - timedelta(hours=hours_ago)
-    ).isoformat()
+    ts = (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).isoformat()
     return Memory(
         id=f"m-{emotion.value}",
         content=f"memory about {emotion.value}",
@@ -1130,9 +1148,7 @@ class TestCascadeSatisfaction:
         engine.satisfy("social_thirst", quality=0.9)
         assert engine._state["be_with_someone"]["last_satisfied"] != ""
 
-    def test_resonance_cascades_to_be_with_someone(
-        self, engine: DesireEngine
-    ) -> None:
+    def test_resonance_cascades_to_be_with_someone(self, engine: DesireEngine) -> None:
         self._seed_emergent(engine, "be_with_someone")
         engine.satisfy("resonance", quality=0.9)
         assert engine._state["be_with_someone"]["last_satisfied"] != ""
@@ -1182,9 +1198,7 @@ class TestImplicitEmergentSatisfactionCatalog:
         return path
 
     def test_rejects_below_floor(self, tmp_path: Path) -> None:
-        path = self._write_with_cascade(
-            tmp_path, "curiosity", {"grasp_something": 0.4}
-        )
+        path = self._write_with_cascade(tmp_path, "curiosity", {"grasp_something": 0.4})
         with pytest.raises(
             DesireConfigurationError,
             match="implicit_emergent_satisfaction.grasp_something",
@@ -1192,9 +1206,7 @@ class TestImplicitEmergentSatisfactionCatalog:
             load_desire_catalog(path)
 
     def test_rejects_above_one(self, tmp_path: Path) -> None:
-        path = self._write_with_cascade(
-            tmp_path, "curiosity", {"grasp_something": 1.1}
-        )
+        path = self._write_with_cascade(tmp_path, "curiosity", {"grasp_something": 1.1})
         with pytest.raises(
             DesireConfigurationError,
             match="implicit_emergent_satisfaction.grasp_something",

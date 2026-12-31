@@ -229,9 +229,7 @@ class DreamLens:
                 continue
             candidates[pair] = (distance, threads)
 
-        ordered = sorted(
-            candidates.items(), key=lambda entry: (-entry[1][0], entry[0])
-        )
+        ordered = sorted(candidates.items(), key=lambda entry: (-entry[1][0], entry[0]))
         return [
             {
                 "key": f"{LENS_NAME}:{first}:{second}",

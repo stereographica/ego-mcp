@@ -182,9 +182,7 @@ def theme_repetition(memories_in_window: list[Memory], now: datetime) -> float |
     return _clamp(sum(rates) / len(rates))
 
 
-def pre_link_components(
-    graph: MemoryGraph, window_ids: set[str]
-) -> dict[str, int]:
+def pre_link_components(graph: MemoryGraph, window_ids: set[str]) -> dict[str, int]:
     """Components of the graph with every edge touching a window memory removed.
 
     ``link_novelty`` judges the window's own links, so those links cannot also
@@ -263,9 +261,7 @@ def link_novelty(
     return _clamp(novel / total)
 
 
-def question_births(
-    question_log: list[dict[str, Any]], window_start: datetime
-) -> int:
+def question_births(question_log: list[dict[str, Any]], window_start: datetime) -> int:
     """Number of questions whose ``created_at`` falls inside the window."""
     births = 0
     for entry in question_log:

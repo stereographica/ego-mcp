@@ -129,9 +129,7 @@ class TestDeriveDesireModulation:
 
     @pytest.mark.asyncio
     async def test_technical_memories_boost_pattern_seeking(self) -> None:
-        mems = [
-            _make_memory(category=Category.TECHNICAL) for _ in range(3)
-        ]
+        mems = [_make_memory(category=Category.TECHNICAL) for _ in range(3)]
         mem = AsyncMock()
         ctx, emo, pred = await _derive_desire_modulation(
             mem, recent_memories=mems, fading_important_questions=[]
@@ -141,9 +139,7 @@ class TestDeriveDesireModulation:
 
     @pytest.mark.asyncio
     async def test_conversation_memories_boost_resonance(self) -> None:
-        mems = [
-            _make_memory(category=Category.CONVERSATION) for _ in range(3)
-        ]
+        mems = [_make_memory(category=Category.CONVERSATION) for _ in range(3)]
         mem = AsyncMock()
         ctx, emo, pred = await _derive_desire_modulation(
             mem, recent_memories=mems, fading_important_questions=[]
@@ -152,9 +148,7 @@ class TestDeriveDesireModulation:
 
     @pytest.mark.asyncio
     async def test_introspection_memories_boost_coherence(self) -> None:
-        mems = [
-            _make_memory(category=Category.INTROSPECTION) for _ in range(2)
-        ]
+        mems = [_make_memory(category=Category.INTROSPECTION) for _ in range(2)]
         mem = AsyncMock()
         ctx, emo, pred = await _derive_desire_modulation(
             mem, recent_memories=mems, fading_important_questions=[]
@@ -367,9 +361,7 @@ class TestSummarizeConversationTendencyFrequencyWords:
     ) -> None:
         now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
         monkeypatch.setattr(timezone_utils, "now", lambda: now)
-        memories = [
-            _make_conversation_at("older chat", now - timedelta(days=8))
-        ]
+        memories = [_make_conversation_at("older chat", now - timedelta(days=8))]
         memories.extend(
             _make_conversation_at(
                 f"recent chat {idx}",

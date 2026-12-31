@@ -54,7 +54,9 @@ from ego_mcp.self_model import SelfModelStore
 from ego_mcp.types import Memory, Notion
 
 _derive_desire_modulation_override: (
-    Callable[..., Awaitable[tuple[dict[str, float], dict[str, float], dict[str, float]]]]
+    Callable[
+        ..., Awaitable[tuple[dict[str, float], dict[str, float], dict[str, float]]]
+    ]
     | None
 ) = None
 _get_body_state_override: Callable[[], dict[str, Any]] | None = None
@@ -163,6 +165,7 @@ async def _handle_attune(
 
     # Resolve target person for this attune call
     from ego_mcp._server_context import _relationship_store
+
     _ws = _relationship_store(config)
     person = args.get("person", config.companion_name)
     resolved = _ws.resolve_person(person)
@@ -195,16 +198,20 @@ async def _handle_attune(
     )
 
     if _derive_desire_modulation_override is not None:
-        context_boosts, emotional_modulation, prediction_error = (
-            await _derive_desire_modulation_override(memory)
-        )
+        (
+            context_boosts,
+            emotional_modulation,
+            prediction_error,
+        ) = await _derive_desire_modulation_override(memory)
     else:
-        context_boosts, emotional_modulation, prediction_error = (
-            await _derive_desire_modulation(
-                memory,
-                fading_important_questions=fading_questions,
-                recent_memories=recent_all,
-            )
+        (
+            context_boosts,
+            emotional_modulation,
+            prediction_error,
+        ) = await _derive_desire_modulation(
+            memory,
+            fading_important_questions=fading_questions,
+            recent_memories=recent_all,
         )
 
     levels = desire.compute_levels_with_modulation(
@@ -232,9 +239,7 @@ async def _handle_attune(
                 min(1.0, levels["cognitive_coherence"] + 0.1), 3
             )
         if "social_thirst" in levels:
-            levels["social_thirst"] = round(
-                max(0.0, levels["social_thirst"] - 0.1), 3
-            )
+            levels["social_thirst"] = round(max(0.0, levels["social_thirst"] - 0.1), 3)
     elif phase == "morning":
         if "curiosity" in levels:
             levels["curiosity"] = round(min(1.0, levels["curiosity"] + 0.05), 3)
@@ -257,8 +262,7 @@ async def _handle_attune(
             name = rel.name if rel and rel.name else person
             elapsed_words = approx_duration_words(elapsed_days)
             absence_line = (
-                f"It's been quieter than usual with {name} — "
-                f"{elapsed_words}."
+                f"It's been quieter than usual with {name} — {elapsed_words}."
             )
             if band == "long" and "social_thirst" in levels:
                 levels["social_thirst"] = round(
@@ -329,10 +333,7 @@ async def _handle_attune(
 
     # 3. Current interests
     notions = _list_notions_safe()
-    recent_notions = [
-        n for n in notions
-        if n.last_reinforced
-    ]
+    recent_notions = [n for n in notions if n.last_reinforced]
     interests = derive_current_interests(
         recent_memories=list(recent_all[:10]),
         background_memories=list(recent_all),
@@ -354,7 +355,9 @@ async def _handle_attune(
 
     if interests:
         interest_items = [item["topic"] for item in interests[:3]]
-        public_tags = {t.strip() for m in recent_all if not m.is_private for t in m.tags}
+        public_tags = {
+            t.strip() for m in recent_all if not m.is_private for t in m.tags
+        }
         private_tags = {t.strip() for m in recent_all if m.is_private for t in m.tags}
         for topic in interest_items:
             if topic in private_tags - public_tags:
@@ -394,8 +397,12 @@ async def _handle_attune(
     # Telemetry
     update_tool_metadata(
         desire_levels=levels,
-        emergent_desire_created=",".join(created_emergent) if created_emergent else None,
-        emergent_desire_expired=",".join(expired_emergent) if expired_emergent else None,
+        emergent_desire_created=",".join(created_emergent)
+        if created_emergent
+        else None,
+        emergent_desire_expired=",".join(expired_emergent)
+        if expired_emergent
+        else None,
         curiosity_tonus_boost=(
             f"{CURIOSITY_TONUS_BOOST:.2f}" if curiosity_tonus_applied else None
         ),
@@ -410,7 +417,9 @@ async def _handle_attune(
         stagnation_question_births=_as_number(stagnation_components.get("births")),
         stagnation_social_thirst_boost=stagnation_social_thirst_boost,
         attune_person=person,
-        active_person_ids=json.dumps(_active_person_ids) if _active_person_ids else None,
+        active_person_ids=json.dumps(_active_person_ids)
+        if _active_person_ids
+        else None,
         ripening_presence_shown=True if ripening_presence_shown else None,
     )
 
@@ -439,7 +448,7 @@ def _has_older_memory_echo(
             ts = datetime.fromisoformat(getattr(mem, "timestamp", ""))
             if ts.tzinfo is None:
                 ts = ts.replace(tzinfo=timezone_utils.app_timezone())
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             continue
         if ts >= cutoff:
             continue

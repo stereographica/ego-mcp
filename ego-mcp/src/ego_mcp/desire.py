@@ -189,7 +189,9 @@ class DesireEngine:
 
     def __init__(self, state_path: Path, catalog_path: Path | None = None) -> None:
         self._state_path = state_path
-        self._catalog_path = catalog_path or state_path.parent / "settings" / "desires.json"
+        self._catalog_path = (
+            catalog_path or state_path.parent / "settings" / "desires.json"
+        )
         ensure_default_desire_catalog_file(self._catalog_path)
         self._catalog: DesireCatalog | None = None
         self._catalog_error: DesireConfigurationError | None = None
@@ -281,7 +283,11 @@ class DesireEngine:
     def _canonical_desire_name(self, name: str, *, is_emergent: bool = False) -> str:
         if is_emergent:
             return canonical_emergent_desire_id(name)
-        return name if name in self._catalog_for_state().fixed_desires else canonical_emergent_desire_id(name)
+        return (
+            name
+            if name in self._catalog_for_state().fixed_desires
+            else canonical_emergent_desire_id(name)
+        )
 
     def _merge_state_entry(
         self,
@@ -548,7 +554,10 @@ class DesireEngine:
 
         fixed = catalog.fixed_desires.get(canonical_name)
         if fixed is not None:
-            for target_id, target_quality in fixed.implicit_emergent_satisfaction.items():
+            for (
+                target_id,
+                target_quality,
+            ) in fixed.implicit_emergent_satisfaction.items():
                 target_state = self._state.get(target_id)
                 if target_state is not None and target_state.get("is_emergent"):
                     self._apply_satisfy(target_id, target_quality)

@@ -70,10 +70,7 @@ def _collect_resonant_persons(
 
 def _format_resonant_person(person: RecalledPerson, now: datetime | None = None) -> str:
     """Format a single resonant person reference as natural English text."""
-    return (
-        f'\n[resonance]\n'
-        f'So, I\'m remembering {person.name} too.'
-    )
+    return f"\n[resonance]\nSo, I'm remembering {person.name} too."
 
 
 def _get_active_person_ids(
@@ -137,7 +134,9 @@ def _format_active_persons(
         if len(persons) >= max_persons:
             break
         name = raw.get("name") or pid
-        persons.append((name, last_int[:10] if isinstance(last_int, str) else str(last_int)))
+        persons.append(
+            (name, last_int[:10] if isinstance(last_int, str) else str(last_int))
+        )
 
     if not persons:
         return ""

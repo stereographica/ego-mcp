@@ -15,7 +15,6 @@ import numpy as np
 # mypy: disable-error-code=import-not-found
 
 
-
 logger = logging.getLogger(__name__)
 
 

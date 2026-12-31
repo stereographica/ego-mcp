@@ -19,7 +19,9 @@ def _make_temp_migration_package(
     package_name = f"test_migration_pkg_{uuid.uuid4().hex[:8]}"
     package_dir = tmp_path / package_name
     package_dir.mkdir()
-    (package_dir / "__init__.py").write_text('"""temp migration package"""', encoding="utf-8")
+    (package_dir / "__init__.py").write_text(
+        '"""temp migration package"""', encoding="utf-8"
+    )
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.setattr(migrations_mod, "_MIGRATION_PACKAGE", package_name)
     monkeypatch.setattr(migrations_mod, "_MIGRATIONS_DIR", package_dir)
@@ -74,7 +76,9 @@ def up(data_dir: Path) -> None:
         assert applied == ["0002_first", "0003_second"]
         assert (data_dir / "0002.txt").read_text(encoding="utf-8") == "ran"
         assert (data_dir / "0003.txt").read_text(encoding="utf-8") == "ran"
-        state = json.loads((data_dir / "migration_state.json").read_text(encoding="utf-8"))
+        state = json.loads(
+            (data_dir / "migration_state.json").read_text(encoding="utf-8")
+        )
         assert state == {"applied": ["0002_first", "0003_second"]}
 
     def test_skips_already_applied_migration(
@@ -107,7 +111,9 @@ def up(data_dir: Path) -> None:
 
         assert applied == []
         assert not (data_dir / "should_not_exist.txt").exists()
-        state = json.loads((data_dir / "migration_state.json").read_text(encoding="utf-8"))
+        state = json.loads(
+            (data_dir / "migration_state.json").read_text(encoding="utf-8")
+        )
         assert state == {"applied": ["0002_first"]}
 
     def test_first_run_works_without_state_file(
@@ -240,15 +246,22 @@ class TestDesireStateSplitMigration:
 
         migration_mod.up(tmp_path)
 
-        new_payload = json.loads((tmp_path / "desire_state.json").read_text(encoding="utf-8"))
+        new_payload = json.loads(
+            (tmp_path / "desire_state.json").read_text(encoding="utf-8")
+        )
         assert "curiosity" in new_payload
         assert "legacy_fixed" not in new_payload
         assert "You want to feel safe." in new_payload
-        assert json.loads(legacy_path.read_text(encoding="utf-8"))["curiosity"][
-            "satisfaction_quality"
-        ] == 0.8
+        assert (
+            json.loads(legacy_path.read_text(encoding="utf-8"))["curiosity"][
+                "satisfaction_quality"
+            ]
+            == 0.8
+        )
 
-    def test_0005_is_idempotent_when_new_state_already_exists(self, tmp_path: Path) -> None:
+    def test_0005_is_idempotent_when_new_state_already_exists(
+        self, tmp_path: Path
+    ) -> None:
         migration_mod = __import__(
             "ego_mcp.migrations.0005_desire_state_split",
             fromlist=["up"],
@@ -264,7 +277,9 @@ class TestDesireStateSplitMigration:
 
         migration_mod.up(tmp_path)
 
-        payload = json.loads((tmp_path / "desire_state.json").read_text(encoding="utf-8"))
+        payload = json.loads(
+            (tmp_path / "desire_state.json").read_text(encoding="utf-8")
+        )
         assert payload["curiosity"]["satisfaction_quality"] == 0.9
 
     def test_0005_noops_for_invalid_legacy_json(self, tmp_path: Path) -> None:
@@ -283,7 +298,9 @@ class TestDesireStateSplitMigration:
             "ego_mcp.migrations.0005_desire_state_split",
             fromlist=["up"],
         )
-        (tmp_path / "desires.json").write_text(json.dumps(["not", "an", "object"]), encoding="utf-8")
+        (tmp_path / "desires.json").write_text(
+            json.dumps(["not", "an", "object"]), encoding="utf-8"
+        )
 
         migration_mod.up(tmp_path)
 
@@ -310,7 +327,9 @@ class TestDesireStateSplitMigration:
 
         migration_mod.up(tmp_path)
 
-        payload = json.loads((tmp_path / "desire_state.json").read_text(encoding="utf-8"))
+        payload = json.loads(
+            (tmp_path / "desire_state.json").read_text(encoding="utf-8")
+        )
         assert set(payload.keys()) == {"curiosity", "You want to feel safe."}
 
 
@@ -330,30 +349,41 @@ class TestDesireCatalogV2Migration:
     def _write_catalog(self, data_dir: Path, payload: dict[str, Any]) -> None:
         path = self._catalog_path(data_dir)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
 
     def _read_catalog(self, data_dir: Path) -> dict[str, Any]:
-        result: dict[str, Any] = json.loads(self._catalog_path(data_dir).read_text(encoding="utf-8"))
+        result: dict[str, Any] = json.loads(
+            self._catalog_path(data_dir).read_text(encoding="utf-8")
+        )
         return result
 
     def test_medium_becomes_steady_and_high_becomes_rising(
         self, tmp_path: Path, migration_mod: object
     ) -> None:
-        self._write_catalog(tmp_path, {
-            "version": 1,
-            "fixed_desires": {
-                "curiosity": {
-                    "satisfaction_hours": 18.0,
-                    "maslow_level": 4,
-                    "sentence": {
-                        "medium": "A quiet wondering.",
-                        "high": "Something caught your attention.",
-                    },
-                    "implicit_satisfaction": {},
-                }
+        self._write_catalog(
+            tmp_path,
+            {
+                "version": 1,
+                "fixed_desires": {
+                    "curiosity": {
+                        "satisfaction_hours": 18.0,
+                        "maslow_level": 4,
+                        "sentence": {
+                            "medium": "A quiet wondering.",
+                            "high": "Something caught your attention.",
+                        },
+                        "implicit_satisfaction": {},
+                    }
+                },
+                "emergent": {
+                    "satisfaction_hours": 24.0,
+                    "expiry_hours": 72.0,
+                    "satisfied_ttl_hours": 168.0,
+                },
             },
-            "emergent": {"satisfaction_hours": 24.0, "expiry_hours": 72.0, "satisfied_ttl_hours": 168.0},
-        })
+        )
 
         migration_mod.up(tmp_path)  # type: ignore[attr-defined]
 
@@ -368,18 +398,25 @@ class TestDesireCatalogV2Migration:
     def test_settling_placeholder_is_empty_string(
         self, tmp_path: Path, migration_mod: object
     ) -> None:
-        self._write_catalog(tmp_path, {
-            "version": 1,
-            "fixed_desires": {
-                "curiosity": {
-                    "satisfaction_hours": 18.0,
-                    "maslow_level": 4,
-                    "sentence": {"medium": "m", "high": "h"},
-                    "implicit_satisfaction": {},
-                }
+        self._write_catalog(
+            tmp_path,
+            {
+                "version": 1,
+                "fixed_desires": {
+                    "curiosity": {
+                        "satisfaction_hours": 18.0,
+                        "maslow_level": 4,
+                        "sentence": {"medium": "m", "high": "h"},
+                        "implicit_satisfaction": {},
+                    }
+                },
+                "emergent": {
+                    "satisfaction_hours": 24.0,
+                    "expiry_hours": 72.0,
+                    "satisfied_ttl_hours": 168.0,
+                },
             },
-            "emergent": {"satisfaction_hours": 24.0, "expiry_hours": 72.0, "satisfied_ttl_hours": 168.0},
-        })
+        )
 
         migration_mod.up(tmp_path)  # type: ignore[attr-defined]
 
@@ -389,18 +426,25 @@ class TestDesireCatalogV2Migration:
     def test_satisfaction_signals_default_empty_list(
         self, tmp_path: Path, migration_mod: object
     ) -> None:
-        self._write_catalog(tmp_path, {
-            "version": 1,
-            "fixed_desires": {
-                "curiosity": {
-                    "satisfaction_hours": 18.0,
-                    "maslow_level": 4,
-                    "sentence": {"medium": "m", "high": "h"},
-                    "implicit_satisfaction": {},
-                }
+        self._write_catalog(
+            tmp_path,
+            {
+                "version": 1,
+                "fixed_desires": {
+                    "curiosity": {
+                        "satisfaction_hours": 18.0,
+                        "maslow_level": 4,
+                        "sentence": {"medium": "m", "high": "h"},
+                        "implicit_satisfaction": {},
+                    }
+                },
+                "emergent": {
+                    "satisfaction_hours": 24.0,
+                    "expiry_hours": 72.0,
+                    "satisfied_ttl_hours": 168.0,
+                },
             },
-            "emergent": {"satisfaction_hours": 24.0, "expiry_hours": 72.0, "satisfied_ttl_hours": 168.0},
-        })
+        )
 
         migration_mod.up(tmp_path)  # type: ignore[attr-defined]
 
@@ -410,18 +454,28 @@ class TestDesireCatalogV2Migration:
     def test_implicit_satisfaction_tool_rename(
         self, tmp_path: Path, migration_mod: object
     ) -> None:
-        self._write_catalog(tmp_path, {
-            "version": 1,
-            "fixed_desires": {
-                "pattern_seeking": {
-                    "satisfaction_hours": 72.0,
-                    "maslow_level": 2,
-                    "sentence": {"medium": "m", "high": "h"},
-                    "implicit_satisfaction": {"emotion_trend": 0.3, "introspect": 0.2},
-                }
+        self._write_catalog(
+            tmp_path,
+            {
+                "version": 1,
+                "fixed_desires": {
+                    "pattern_seeking": {
+                        "satisfaction_hours": 72.0,
+                        "maslow_level": 2,
+                        "sentence": {"medium": "m", "high": "h"},
+                        "implicit_satisfaction": {
+                            "emotion_trend": 0.3,
+                            "introspect": 0.2,
+                        },
+                    }
+                },
+                "emergent": {
+                    "satisfaction_hours": 24.0,
+                    "expiry_hours": 72.0,
+                    "satisfied_ttl_hours": 168.0,
+                },
             },
-            "emergent": {"satisfaction_hours": 24.0, "expiry_hours": 72.0, "satisfied_ttl_hours": 168.0},
-        })
+        )
 
         migration_mod.up(tmp_path)  # type: ignore[attr-defined]
 
@@ -435,18 +489,25 @@ class TestDesireCatalogV2Migration:
     def test_implicit_satisfaction_feel_desires_renamed(
         self, tmp_path: Path, migration_mod: object
     ) -> None:
-        self._write_catalog(tmp_path, {
-            "version": 1,
-            "fixed_desires": {
-                "curiosity": {
-                    "satisfaction_hours": 18.0,
-                    "maslow_level": 4,
-                    "sentence": {"medium": "m", "high": "h"},
-                    "implicit_satisfaction": {"feel_desires": 0.5},
-                }
+        self._write_catalog(
+            tmp_path,
+            {
+                "version": 1,
+                "fixed_desires": {
+                    "curiosity": {
+                        "satisfaction_hours": 18.0,
+                        "maslow_level": 4,
+                        "sentence": {"medium": "m", "high": "h"},
+                        "implicit_satisfaction": {"feel_desires": 0.5},
+                    }
+                },
+                "emergent": {
+                    "satisfaction_hours": 24.0,
+                    "expiry_hours": 72.0,
+                    "satisfied_ttl_hours": 168.0,
+                },
             },
-            "emergent": {"satisfaction_hours": 24.0, "expiry_hours": 72.0, "satisfied_ttl_hours": 168.0},
-        })
+        )
 
         migration_mod.up(tmp_path)  # type: ignore[attr-defined]
 
@@ -458,22 +519,29 @@ class TestDesireCatalogV2Migration:
     def test_implicit_rules_tool_rename(
         self, tmp_path: Path, migration_mod: object
     ) -> None:
-        self._write_catalog(tmp_path, {
-            "version": 1,
-            "fixed_desires": {},
-            "implicit_rules": [
-                {
-                    "tool": "emotion_trend",
-                    "effects": [{"id": "pattern_seeking", "quality": 0.3}],
+        self._write_catalog(
+            tmp_path,
+            {
+                "version": 1,
+                "fixed_desires": {},
+                "implicit_rules": [
+                    {
+                        "tool": "emotion_trend",
+                        "effects": [{"id": "pattern_seeking", "quality": 0.3}],
+                    },
+                    {
+                        "tool": "remember",
+                        "when": {"category": "introspection"},
+                        "effects": [{"id": "cognitive_coherence", "quality": 0.4}],
+                    },
+                ],
+                "emergent": {
+                    "satisfaction_hours": 24.0,
+                    "expiry_hours": 72.0,
+                    "satisfied_ttl_hours": 168.0,
                 },
-                {
-                    "tool": "remember",
-                    "when": {"category": "introspection"},
-                    "effects": [{"id": "cognitive_coherence", "quality": 0.4}],
-                },
-            ],
-            "emergent": {"satisfaction_hours": 24.0, "expiry_hours": 72.0, "satisfied_ttl_hours": 168.0},
-        })
+            },
+        )
 
         migration_mod.up(tmp_path)  # type: ignore[attr-defined]
 
@@ -481,14 +549,19 @@ class TestDesireCatalogV2Migration:
         assert result["implicit_rules"][0]["tool"] == "attune"
         assert result["implicit_rules"][1]["tool"] == "remember"
 
-    def test_version_updated_to_2(
-        self, tmp_path: Path, migration_mod: object
-    ) -> None:
-        self._write_catalog(tmp_path, {
-            "version": 1,
-            "fixed_desires": {},
-            "emergent": {"satisfaction_hours": 24.0, "expiry_hours": 72.0, "satisfied_ttl_hours": 168.0},
-        })
+    def test_version_updated_to_2(self, tmp_path: Path, migration_mod: object) -> None:
+        self._write_catalog(
+            tmp_path,
+            {
+                "version": 1,
+                "fixed_desires": {},
+                "emergent": {
+                    "satisfaction_hours": 24.0,
+                    "expiry_hours": 72.0,
+                    "satisfied_ttl_hours": 168.0,
+                },
+            },
+        )
 
         migration_mod.up(tmp_path)  # type: ignore[attr-defined]
 
@@ -509,7 +582,11 @@ class TestDesireCatalogV2Migration:
                     "satisfaction_signals": ["finding an answer"],
                 }
             },
-            "emergent": {"satisfaction_hours": 24.0, "expiry_hours": 72.0, "satisfied_ttl_hours": 168.0},
+            "emergent": {
+                "satisfaction_hours": 24.0,
+                "expiry_hours": 72.0,
+                "satisfied_ttl_hours": 168.0,
+            },
         }
         self._write_catalog(tmp_path, v2_catalog)
 
@@ -525,21 +602,26 @@ class TestDesireCatalogV2Migration:
         migration_mod.up(tmp_path)  # type: ignore[attr-defined]
         assert not self._catalog_path(tmp_path).exists()
 
-    def test_backup_created(
-        self, tmp_path: Path, migration_mod: object
-    ) -> None:
-        self._write_catalog(tmp_path, {
-            "version": 1,
-            "fixed_desires": {
-                "curiosity": {
-                    "satisfaction_hours": 18.0,
-                    "maslow_level": 4,
-                    "sentence": {"medium": "m", "high": "h"},
-                    "implicit_satisfaction": {},
-                }
+    def test_backup_created(self, tmp_path: Path, migration_mod: object) -> None:
+        self._write_catalog(
+            tmp_path,
+            {
+                "version": 1,
+                "fixed_desires": {
+                    "curiosity": {
+                        "satisfaction_hours": 18.0,
+                        "maslow_level": 4,
+                        "sentence": {"medium": "m", "high": "h"},
+                        "implicit_satisfaction": {},
+                    }
+                },
+                "emergent": {
+                    "satisfaction_hours": 24.0,
+                    "expiry_hours": 72.0,
+                    "satisfied_ttl_hours": 168.0,
+                },
             },
-            "emergent": {"satisfaction_hours": 24.0, "expiry_hours": 72.0, "satisfied_ttl_hours": 168.0},
-        })
+        )
 
         migration_mod.up(tmp_path)  # type: ignore[attr-defined]
 
@@ -821,9 +903,7 @@ class TestEmergentCascadeDefaultsMigration:
         migration_mod.up(tmp_path)  # type: ignore[attr-defined]
 
         result = self._read(tmp_path)
-        cascade = result["fixed_desires"]["curiosity"][
-            "implicit_emergent_satisfaction"
-        ]
+        cascade = result["fixed_desires"]["curiosity"]["implicit_emergent_satisfaction"]
         assert cascade["feel_safe"] == 0.9
         assert cascade["grasp_something"] == 0.5
 
@@ -839,9 +919,7 @@ class TestEmergentCascadeDefaultsMigration:
         result = self._read(tmp_path)
         assert "resonance" not in result["fixed_desires"]
 
-    def test_writes_backup(
-        self, tmp_path: Path, migration_mod: object
-    ) -> None:
+    def test_writes_backup(self, tmp_path: Path, migration_mod: object) -> None:
         self._write(tmp_path, self._minimal_v2())
 
         migration_mod.up(tmp_path)  # type: ignore[attr-defined]
@@ -849,8 +927,7 @@ class TestEmergentCascadeDefaultsMigration:
         assert self._backup_path(tmp_path).exists()
         backup = json.loads(self._backup_path(tmp_path).read_text(encoding="utf-8"))
         assert (
-            "implicit_emergent_satisfaction"
-            not in backup["fixed_desires"]["curiosity"]
+            "implicit_emergent_satisfaction" not in backup["fixed_desires"]["curiosity"]
         )
 
     def test_noop_when_catalog_file_missing(
@@ -870,9 +947,9 @@ class TestEmergentCascadeDefaultsMigration:
         payload["fixed_desires"]["information_hunger"][
             "implicit_emergent_satisfaction"
         ] = {"grasp_something": 0.7}
-        payload["fixed_desires"]["social_thirst"][
-            "implicit_emergent_satisfaction"
-        ] = {"be_with_someone": 0.7}
+        payload["fixed_desires"]["social_thirst"]["implicit_emergent_satisfaction"] = {
+            "be_with_someone": 0.7
+        }
         payload["fixed_desires"]["resonance"]["implicit_emergent_satisfaction"] = {
             "be_with_someone": 0.7
         }

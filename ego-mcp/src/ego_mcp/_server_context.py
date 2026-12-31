@@ -79,9 +79,13 @@ def _find_related_forgotten_questions(
     candidates: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Find fading/dormant unresolved questions semantically related to new content."""
-    source_candidates = candidates if candidates is not None else _fading_or_dormant_questions(memory)
+    source_candidates = (
+        candidates if candidates is not None else _fading_or_dormant_questions(memory)
+    )
     filtered = [
-        q for q in source_candidates if isinstance(q.get("question"), str) and q.get("question")
+        q
+        for q in source_candidates
+        if isinstance(q.get("question"), str) and q.get("question")
     ][:max_candidates]
     if not filtered:
         return []
@@ -99,11 +103,7 @@ def _find_related_forgotten_questions(
         similarity = _cosine_similarity(content_embedding, embedding)
         if similarity > threshold:
             salience = float(question.get("salience", 0.0))
-            band = (
-                "dormant"
-                if salience <= QUESTION_DORMANT_MAX_SALIENCE
-                else "fading"
-            )
+            band = "dormant" if salience <= QUESTION_DORMANT_MAX_SALIENCE else "fading"
             related.append({**question, "trigger_similarity": similarity, "band": band})
 
     related.sort(key=lambda q: float(q.get("trigger_similarity", 0.0)), reverse=True)
@@ -273,7 +273,11 @@ async def _derive_desire_modulation(
     recent_memories: list[Memory] | None = None,
 ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
     """Infer transient desire modifiers from recent memory context."""
-    recent = recent_memories if recent_memories is not None else await memory.list_recent(n=30)
+    recent = (
+        recent_memories
+        if recent_memories is not None
+        else await memory.list_recent(n=30)
+    )
     context_boosts: dict[str, float] = {}
     fading_important = (
         fading_important_questions
@@ -325,21 +329,22 @@ async def _derive_desire_modulation(
             emotional_modulation.get("expression", 0.0) + 0.04
         )
 
-    anxious_count = sum(1 for m in recent if m.emotional_trace.primary.value == "anxious")
+    anxious_count = sum(
+        1 for m in recent if m.emotional_trace.primary.value == "anxious"
+    )
     if anxious_count >= 2:
         anxious_boost = min(0.10, anxious_count * 0.03)
         emotional_modulation["cognitive_coherence"] = (
             emotional_modulation.get("cognitive_coherence", 0.0) + anxious_boost
         )
-        emotional_modulation["social_thirst"] = (
-            emotional_modulation.get("social_thirst", 0.0) + min(0.08, anxious_count * 0.02)
-        )
+        emotional_modulation["social_thirst"] = emotional_modulation.get(
+            "social_thirst", 0.0
+        ) + min(0.08, anxious_count * 0.02)
 
     if fading_important:
-        context_boosts["cognitive_coherence"] = (
-            context_boosts.get("cognitive_coherence", 0.0)
-            + min(0.12, len(fading_important) * 0.04)
-        )
+        context_boosts["cognitive_coherence"] = context_boosts.get(
+            "cognitive_coherence", 0.0
+        ) + min(0.12, len(fading_important) * 0.04)
 
     surprise_strength = max(
         (

@@ -27,7 +27,10 @@ def _parse_absence_timestamp(value: Any) -> datetime | None:
 
 
 def interaction_interval_ema(interaction_log: Any) -> float | None:
-    if not isinstance(interaction_log, list) or len(interaction_log) < ABSENCE_MIN_INTERACTIONS:
+    if (
+        not isinstance(interaction_log, list)
+        or len(interaction_log) < ABSENCE_MIN_INTERACTIONS
+    ):
         return None
 
     timestamps: list[datetime] = []

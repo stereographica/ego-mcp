@@ -128,7 +128,7 @@ class TestScaffoldContent:
             "Did this monologue close, or is something still unfinished?\n"
             "If something is open, end your monologues with 'Still open:' — a line or two. "
             "wake_up will carry it forward.\n"
-            'If a question crystallized here, hold it: '
+            "If a question crystallized here, hold it: "
             'update_self(field="new_question", value={"question": ..., "importance": 1-5}).'
         )
 

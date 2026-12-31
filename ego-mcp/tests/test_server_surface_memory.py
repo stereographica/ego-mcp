@@ -106,9 +106,7 @@ class TestCallGetBodyState:
         assert isinstance(result, dict)
 
     def test_uses_override_when_set(self) -> None:
-        configure_overrides(
-            get_body_state_fn=lambda: {"time_phase": "test"}
-        )
+        configure_overrides(get_body_state_fn=lambda: {"time_phase": "test"})
         result = _call_get_body_state()
         assert result["time_phase"] == "test"
         configure_overrides(get_body_state_fn=None)
@@ -782,9 +780,7 @@ class TestHandleRememberNotionUpdates:
         mock_notion_store.list_all.return_value = []
         mock_notion_store.search_by_tags.return_value = []
         mock_notion_store.get_by_id.return_value = notion
-        monkeypatch.setattr(
-            runtime, "_notion_store_getter", lambda: mock_notion_store
-        )
+        monkeypatch.setattr(runtime, "_notion_store_getter", lambda: mock_notion_store)
 
         monkeypatch.setattr(
             mem_mod,
@@ -825,9 +821,7 @@ class TestHandleRememberNotionUpdates:
         mock_notion_store.list_all.return_value = []
         mock_notion_store.search_by_tags.return_value = []
         mock_notion_store.get_by_id.return_value = notion
-        monkeypatch.setattr(
-            runtime, "_notion_store_getter", lambda: mock_notion_store
-        )
+        monkeypatch.setattr(runtime, "_notion_store_getter", lambda: mock_notion_store)
 
         monkeypatch.setattr(
             mem_mod,
@@ -867,9 +861,7 @@ class TestHandleRememberNotionUpdates:
         mock_notion_store.list_all.return_value = []
         mock_notion_store.search_by_tags.return_value = []
         mock_notion_store.get_by_id.return_value = notion
-        monkeypatch.setattr(
-            runtime, "_notion_store_getter", lambda: mock_notion_store
-        )
+        monkeypatch.setattr(runtime, "_notion_store_getter", lambda: mock_notion_store)
 
         monkeypatch.setattr(
             mem_mod,
@@ -945,9 +937,7 @@ class TestHandleRememberDuplicate:
     ) -> None:
         """Line 200-203: mem is None and no duplicate -> RuntimeError."""
         mem_store = AsyncMock()
-        mem_store.save_with_auto_link = AsyncMock(
-            return_value=(None, 0, [], None)
-        )
+        mem_store.save_with_auto_link = AsyncMock(return_value=(None, 0, [], None))
         with pytest.raises(RuntimeError, match="no memory without duplicate"):
             await _handle_remember(
                 remember_config,
@@ -1240,10 +1230,7 @@ class TestHandleRememberSharedWithInteractions:
             remember_config.data_dir / "relationships" / "models.json"
         )
         assert result.count("A shared moment after a while") == 1
-        assert (
-            "A shared moment after a while — about a month since the last."
-            in result
-        )
+        assert "A shared moment after a while — about a month since the last." in result
         assert reloaded.raw("alice")["reunion_note"]["wake_up_shown"] is False
         assert reloaded.raw("bob")["reunion_note"]["wake_up_shown"] is False
 
@@ -1262,7 +1249,9 @@ class TestHandleRememberResurfaced:
         import ego_mcp._server_surface_memory as mem_mod
 
         resurfaced = MemorySearchResult(
-            memory=Memory(id="resurf-1", content="Old echo", timestamp="2024-01-01T00:00:00Z"),
+            memory=Memory(
+                id="resurf-1", content="Old echo", timestamp="2024-01-01T00:00:00Z"
+            ),
             distance=0.3,
             decay=0.2,
         )
@@ -1301,7 +1290,10 @@ class TestRecallPersonTelemetry:
         class FakeMemoryStore:
             def collection_count(self) -> int:
                 return 1
-            async def recall(self, context: str, **kwargs: Any) -> list[MemorySearchResult]:
+
+            async def recall(
+                self, context: str, **kwargs: Any
+            ) -> list[MemorySearchResult]:
                 return [
                     MemorySearchResult(
                         memory=Memory(
@@ -1318,18 +1310,28 @@ class TestRecallPersonTelemetry:
         class FakeNotionStore:
             def search_related(self, **kw: Any) -> list[Notion]:
                 return []
+
             def get_associated(self, *a: Any, **k: Any) -> list[Notion]:
                 return []
 
         import ego_mcp._server_surface_memory as mem_mod
+
         monkeypatch.setattr(
             mem_mod,
             "_collect_resonant_persons",
-            lambda *a, **k: [type("RP", (), {"person_id": "alice", "name": "Alice", "surface_type": "resonant"})()],
+            lambda *a, **k: [
+                type(
+                    "RP",
+                    (),
+                    {"person_id": "alice", "name": "Alice", "surface_type": "resonant"},
+                )()
+            ],
         )
         monkeypatch.setattr(mem_mod, "get_notion_store", lambda: FakeNotionStore())
 
-        result = await _handle_recall(remember_config, FakeMemoryStore(), {"context": "test"})  # type: ignore[arg-type]
+        result = await _handle_recall(
+            remember_config, FakeMemoryStore(), {"context": "test"}
+        )  # type: ignore[arg-type]
         assert result is not None
 
         meta = get_tool_metadata()
@@ -1352,7 +1354,10 @@ class TestRecallPersonTelemetry:
         class FakeMemoryStore:
             def collection_count(self) -> int:
                 return 1
-            async def recall(self, context: str, **kwargs: Any) -> list[MemorySearchResult]:
+
+            async def recall(
+                self, context: str, **kwargs: Any
+            ) -> list[MemorySearchResult]:
                 return [
                     MemorySearchResult(
                         memory=Memory(
@@ -1365,6 +1370,7 @@ class TestRecallPersonTelemetry:
                         decay=0.3,
                     )
                 ]
+
             @property
             def _last_recall_metadata(self) -> dict[str, Any]:
                 return {"involuntary_person_ids": ["bob"]}
@@ -1372,10 +1378,12 @@ class TestRecallPersonTelemetry:
         class FakeNotionStore:
             def search_related(self, **kw: Any) -> list[Notion]:
                 return []
+
             def get_associated(self, *a: Any, **k: Any) -> list[Notion]:
                 return []
 
         import ego_mcp._server_surface_memory as mem_mod
+
         monkeypatch.setattr(
             mem_mod,
             "_collect_resonant_persons",
@@ -1383,7 +1391,9 @@ class TestRecallPersonTelemetry:
         )
         monkeypatch.setattr(mem_mod, "get_notion_store", lambda: FakeNotionStore())
 
-        result = await _handle_recall(remember_config, FakeMemoryStore(), {"context": "test"})  # type: ignore[arg-type]
+        result = await _handle_recall(
+            remember_config, FakeMemoryStore(), {"context": "test"}
+        )  # type: ignore[arg-type]
         assert result is not None
 
         meta = get_tool_metadata()
@@ -1406,7 +1416,10 @@ class TestRecallPersonTelemetry:
         class FakeMemoryStore:
             def collection_count(self) -> int:
                 return 1
-            async def recall(self, context: str, **kwargs: Any) -> list[MemorySearchResult]:
+
+            async def recall(
+                self, context: str, **kwargs: Any
+            ) -> list[MemorySearchResult]:
                 return [
                     MemorySearchResult(
                         memory=Memory(
@@ -1419,6 +1432,7 @@ class TestRecallPersonTelemetry:
                         decay=0.3,
                     )
                 ]
+
             @property
             def _last_recall_metadata(self) -> dict[str, Any]:
                 return {"involuntary_person_ids": ["bob"]}
@@ -1426,18 +1440,28 @@ class TestRecallPersonTelemetry:
         class FakeNotionStore:
             def search_related(self, **kw: Any) -> list[Notion]:
                 return []
+
             def get_associated(self, *a: Any, **k: Any) -> list[Notion]:
                 return []
 
         import ego_mcp._server_surface_memory as mem_mod
+
         monkeypatch.setattr(
             mem_mod,
             "_collect_resonant_persons",
-            lambda *a, **k: [type("RP", (), {"person_id": "alice", "name": "Alice", "surface_type": "resonant"})()],
+            lambda *a, **k: [
+                type(
+                    "RP",
+                    (),
+                    {"person_id": "alice", "name": "Alice", "surface_type": "resonant"},
+                )()
+            ],
         )
         monkeypatch.setattr(mem_mod, "get_notion_store", lambda: FakeNotionStore())
 
-        result = await _handle_recall(remember_config, FakeMemoryStore(), {"context": "test"})  # type: ignore[arg-type]
+        result = await _handle_recall(
+            remember_config, FakeMemoryStore(), {"context": "test"}
+        )  # type: ignore[arg-type]
         assert result is not None
 
         meta = get_tool_metadata()
@@ -1463,7 +1487,12 @@ class TestRememberPersonTelemetry:
 
         from ego_mcp._server_runtime import get_tool_metadata
 
-        mock_memory.save.return_value = Memory(id="m1", content="Test", timestamp="2024-01-01T00:00:00Z", involved_person_ids=["alice"])
+        mock_memory.save.return_value = Memory(
+            id="m1",
+            content="Test",
+            timestamp="2024-01-01T00:00:00Z",
+            involved_person_ids=["alice"],
+        )
         mock_memory.get_by_id.return_value = None
 
         await _handle_remember(
@@ -1488,7 +1517,12 @@ class TestRememberPersonTelemetry:
         """No shared_with means involved_person_ids is not set in telemetry."""
         from ego_mcp._server_runtime import get_tool_metadata
 
-        mock_memory.save.return_value = Memory(id="m1", content="Test", timestamp="2024-01-01T00:00:00Z", involved_person_ids=[])
+        mock_memory.save.return_value = Memory(
+            id="m1",
+            content="Test",
+            timestamp="2024-01-01T00:00:00Z",
+            involved_person_ids=[],
+        )
         mock_memory.get_by_id.return_value = None
 
         await _handle_remember(

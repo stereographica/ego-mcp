@@ -109,9 +109,7 @@ class TestRelationshipStore:
         assert rel.first_interaction == first_ts
         assert len(raw["interaction_log"]) == INTERACTION_LOG_MAX
         assert raw["interaction_log"][0]["timestamp"] != first_ts
-        assert rel.communication_style["unknown-tone"] == float(
-            INTERACTION_LOG_MAX + 6
-        )
+        assert rel.communication_style["unknown-tone"] == float(INTERACTION_LOG_MAX + 6)
 
     def test_add_shared_episode(self, tmp_path: Path) -> None:
         store = RelationshipStore(tmp_path / "relationships.json")

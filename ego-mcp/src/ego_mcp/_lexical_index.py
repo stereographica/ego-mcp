@@ -89,9 +89,7 @@ class LexicalIndex:
             )
             conn.commit()
         except Exception as exc:
-            logger.warning(
-                "Lexical index unavailable, disabling BM25 search: %s", exc
-            )
+            logger.warning("Lexical index unavailable, disabling BM25 search: %s", exc)
             self._conn = None
             self.available = False
             return

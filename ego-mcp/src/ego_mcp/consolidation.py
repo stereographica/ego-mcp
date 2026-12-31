@@ -142,7 +142,9 @@ def _detect_link_clusters(
             max_iterations,
         )
     excluded = existing_clusters or set()
-    clusters = [sorted(cluster) for cluster in maximal if frozenset(cluster) not in excluded]
+    clusters = [
+        sorted(cluster) for cluster in maximal if frozenset(cluster) not in excluded
+    ]
     clusters.sort()
     return clusters
 
@@ -190,9 +192,15 @@ class ConsolidationEngine:
 
             left_before = len(left.linked_ids)
             right_before = len(right.linked_ids)
-            left.linked_ids = [link for link in left.linked_ids if link.target_id != right_id]
-            right.linked_ids = [link for link in right.linked_ids if link.target_id != left_id]
-            removed = (left_before - len(left.linked_ids)) + (right_before - len(right.linked_ids))
+            left.linked_ids = [
+                link for link in left.linked_ids if link.target_id != right_id
+            ]
+            right.linked_ids = [
+                link for link in right.linked_ids if link.target_id != left_id
+            ]
+            removed = (left_before - len(left.linked_ids)) + (
+                right_before - len(right.linked_ids)
+            )
             if removed == 0:
                 continue
 
@@ -293,7 +301,10 @@ class ConsolidationEngine:
         for left, right in self._iter_pairs(recent):
             if (
                 left.emotional_trace.primary == right.emotional_trace.primary
-                and abs(left.emotional_trace.intensity - right.emotional_trace.intensity) < 0.2
+                and abs(
+                    left.emotional_trace.intensity - right.emotional_trace.intensity
+                )
+                < 0.2
             ):
                 if link(left, right, LinkType.SIMILAR):
                     emotion_links += 1

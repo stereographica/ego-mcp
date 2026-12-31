@@ -13,8 +13,6 @@ from ego_mcp.config import EgoConfig
 # mypy: disable-error-code=import-not-found
 
 
-
-
 _MAX_RETRY_DELAY = 60.0
 _RETRY_DELAYS = (1.0, 2.0, 4.0)
 # No further retry once this many seconds have passed.
@@ -28,7 +26,7 @@ def _parse_retry_after(header: str | None, fallback: float) -> float:
         return fallback
     try:
         delay = float(header)
-    except (ValueError, OverflowError):
+    except ValueError, OverflowError:
         return fallback
     return min(delay, _MAX_RETRY_DELAY) if delay >= 0 else fallback
 

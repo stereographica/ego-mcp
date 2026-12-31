@@ -52,6 +52,7 @@ class TestToolMetadata:
 class TestGetEpisodes:
     def test_raises_when_not_configured(self) -> None:
         import ego_mcp._server_runtime as rt
+
         original = rt._episodes_getter
         try:
             rt._episodes_getter = None

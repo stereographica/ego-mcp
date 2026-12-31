@@ -54,7 +54,9 @@ def _override_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     """Override derive_desire_modulation to avoid real computation."""
     import ego_mcp._server_surface_attune as attune_mod
 
-    async def fake_modulation(*args: Any, **kwargs: Any) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
+    async def fake_modulation(
+        *args: Any, **kwargs: Any
+    ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
         return {}, {}, {}
 
     monkeypatch.setattr(
@@ -117,7 +119,9 @@ class TestHandleAttune:
         reset_tool_metadata()
         now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
         monkeypatch.setattr(timezone_utils, "now", lambda: now)
-        monkeypatch.setattr("ego_mcp._server_surface_attune.random.random", lambda: 0.49)
+        monkeypatch.setattr(
+            "ego_mcp._server_surface_attune.random.random", lambda: 0.49
+        )
         memory.list_anticipations = MagicMock(
             return_value=[
                 Memory(
@@ -146,7 +150,9 @@ class TestHandleAttune:
     ) -> None:
         now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
         monkeypatch.setattr(timezone_utils, "now", lambda: now)
-        monkeypatch.setattr("ego_mcp._server_surface_attune.random.random", lambda: 0.99)
+        monkeypatch.setattr(
+            "ego_mcp._server_surface_attune.random.random", lambda: 0.99
+        )
         memory.list_anticipations = MagicMock(
             return_value=[
                 Memory(
@@ -498,10 +504,7 @@ class TestAttuneAbsence:
         result = await _handle_attune(config, memory, {}, engine)
 
         assert "Body sense:" in result
-        assert (
-            "It's been quieter than usual with TestUser — about two weeks."
-            in result
-        )
+        assert "It's been quieter than usual with TestUser — about two weeks." in result
         assert result.index("Body sense:") < result.index(
             "It's been quieter than usual"
         )
@@ -540,10 +543,7 @@ class TestAttuneAbsence:
 
         result = await _handle_attune(config, memory, {}, engine)
 
-        assert (
-            "It's been quieter than usual with TestUser — about a month."
-            in result
-        )
+        assert "It's been quieter than usual with TestUser — about a month." in result
         assert captured["absence_band"] == "long"
         assert captured["absence_social_thirst_boost"] == "0.08"
         assert captured["desire_levels"] == {"social_thirst": 1.0}
@@ -720,9 +720,7 @@ class TestListNotionsSafe:
 class TestCallGetBodyState:
     """Test _call_get_body_state without override (line 52)."""
 
-    def test_real_body_state_called(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_real_body_state_called(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Line 52: when override is None, real get_body_state is called."""
         import ego_mcp._server_surface_attune as attune_mod
 
@@ -746,9 +744,13 @@ class TestAttunePersonOption:
         from ego_mcp.desire import DesireEngine
 
         config = EgoConfig(
-            embedding_provider="gemini", embedding_model="gemini-embedding-001",
-            api_key="test-key", data_dir=tmp_path, companion_name="TestUser",
-            workspace_dir=None, timezone="UTC",
+            embedding_provider="gemini",
+            embedding_model="gemini-embedding-001",
+            api_key="test-key",
+            data_dir=tmp_path,
+            companion_name="TestUser",
+            workspace_dir=None,
+            timezone="UTC",
         )
         engine = DesireEngine.from_data_dir(tmp_path)
 
@@ -757,7 +759,11 @@ class TestAttunePersonOption:
 
         result = asyncio.run(attune_mod._handle_attune(config, mem_store, {}, engine))
         # Should contain companion name in scaffold
-        assert "TestUser" in result or "scaffold" in result.lower() or "feeling" in result.lower()
+        assert (
+            "TestUser" in result
+            or "scaffold" in result.lower()
+            or "feeling" in result.lower()
+        )
 
     def test_attune_uses_specified_person(self, tmp_path: Path) -> None:
         """person 指定で指定人物の relationship snapshot が応答に含まれる."""
@@ -768,25 +774,43 @@ class TestAttunePersonOption:
         from ego_mcp.relationship import RelationshipStore
 
         config = EgoConfig(
-            embedding_provider="gemini", embedding_model="gemini-embedding-001",
-            api_key="test-key", data_dir=tmp_path, companion_name="TestUser",
-            workspace_dir=None, timezone="UTC",
+            embedding_provider="gemini",
+            embedding_model="gemini-embedding-001",
+            api_key="test-key",
+            data_dir=tmp_path,
+            companion_name="TestUser",
+            workspace_dir=None,
+            timezone="UTC",
         )
         engine = DesireEngine.from_data_dir(tmp_path)
 
         rs = RelationshipStore(tmp_path / "rels_attune_person.json")
-        rs.update("Alice", {"name": "Alice", "trust_level": 0.7, "total_interactions": 42})
-        rs.update("TestUser", {"name": "TestUser", "trust_level": 0.9, "total_interactions": 100})
+        rs.update(
+            "Alice", {"name": "Alice", "trust_level": 0.7, "total_interactions": 42}
+        )
+        rs.update(
+            "TestUser",
+            {"name": "TestUser", "trust_level": 0.9, "total_interactions": 100},
+        )
 
         mem_store = AsyncMock()
         mem_store.list_recent = AsyncMock(return_value=[])
 
         import unittest.mock as mock
+
         with mock.patch.object(ctx_mod, "_relationship_store", return_value=rs):
-            result = asyncio.run(attune_mod._handle_attune(config, mem_store, {"person": "Alice"}, engine))
+            result = asyncio.run(
+                attune_mod._handle_attune(
+                    config, mem_store, {"person": "Alice"}, engine
+                )
+            )
             # Should contain Alice's relationship snapshot
             assert "Regarding Alice:" in result
-            line = next(line for line in result.splitlines() if line.startswith("Regarding Alice:"))
+            line = next(
+                line
+                for line in result.splitlines()
+                if line.startswith("Regarding Alice:")
+            )
             assert line == "Regarding Alice: deep trust; a growing history."
             assert re.search(r"\d", line) is None
 
@@ -799,22 +823,42 @@ class TestAttunePersonOption:
         from ego_mcp.relationship import RelationshipStore
 
         config = EgoConfig(
-            embedding_provider="gemini", embedding_model="gemini-embedding-001",
-            api_key="test-key", data_dir=tmp_path, companion_name="TestUser",
-            workspace_dir=None, timezone="UTC",
+            embedding_provider="gemini",
+            embedding_model="gemini-embedding-001",
+            api_key="test-key",
+            data_dir=tmp_path,
+            companion_name="TestUser",
+            workspace_dir=None,
+            timezone="UTC",
         )
         engine = DesireEngine.from_data_dir(tmp_path)
 
         rs = RelationshipStore(tmp_path / "rels_attune_alias.json")
-        rs.update("alice", {"name": "Alice", "aliases": ["Alicia", "Ali"], "trust_level": 0.5, "total_interactions": 20})
-        rs.update("TestUser", {"name": "TestUser", "trust_level": 0.9, "total_interactions": 100})
+        rs.update(
+            "alice",
+            {
+                "name": "Alice",
+                "aliases": ["Alicia", "Ali"],
+                "trust_level": 0.5,
+                "total_interactions": 20,
+            },
+        )
+        rs.update(
+            "TestUser",
+            {"name": "TestUser", "trust_level": 0.9, "total_interactions": 100},
+        )
 
         mem_store = AsyncMock()
         mem_store.list_recent = AsyncMock(return_value=[])
 
         import unittest.mock as mock
+
         with mock.patch.object(ctx_mod, "_relationship_store", return_value=rs):
-            result = asyncio.run(attune_mod._handle_attune(config, mem_store, {"person": "Alicia"}, engine))
+            result = asyncio.run(
+                attune_mod._handle_attune(
+                    config, mem_store, {"person": "Alicia"}, engine
+                )
+            )
             # Should resolve Alicia → alice and show Alice's snapshot
             assert "Regarding Alice:" in result
 
@@ -827,25 +871,41 @@ class TestAttunePersonOption:
         from ego_mcp.relationship import RelationshipStore
 
         config = EgoConfig(
-            embedding_provider="gemini", embedding_model="gemini-embedding-001",
-            api_key="test-key", data_dir=tmp_path, companion_name="TestUser",
-            workspace_dir=None, timezone="UTC",
+            embedding_provider="gemini",
+            embedding_model="gemini-embedding-001",
+            api_key="test-key",
+            data_dir=tmp_path,
+            companion_name="TestUser",
+            workspace_dir=None,
+            timezone="UTC",
         )
         engine = DesireEngine.from_data_dir(tmp_path)
 
         rs = RelationshipStore(tmp_path / "rels_attune_telemetry.json")
-        rs.update("Alice", {"name": "Alice", "trust_level": 0.7, "total_interactions": 42})
-        rs.update("TestUser", {"name": "TestUser", "trust_level": 0.9, "total_interactions": 100})
+        rs.update(
+            "Alice", {"name": "Alice", "trust_level": 0.7, "total_interactions": 42}
+        )
+        rs.update(
+            "TestUser",
+            {"name": "TestUser", "trust_level": 0.9, "total_interactions": 100},
+        )
 
         mem_store = AsyncMock()
         mem_store.list_recent = AsyncMock(return_value=[])
 
         import unittest.mock as mock
+
         with mock.patch.object(ctx_mod, "_relationship_store", return_value=rs):
             with mock.patch.object(attune_mod, "update_tool_metadata") as mock_update:
-                asyncio.run(attune_mod._handle_attune(config, mem_store, {"person": "Alice"}, engine))
+                asyncio.run(
+                    attune_mod._handle_attune(
+                        config, mem_store, {"person": "Alice"}, engine
+                    )
+                )
                 # Check that attune_person was recorded in metadata
-                call_kwargs = mock_update.call_args.kwargs if mock_update.call_args else {}
+                call_kwargs = (
+                    mock_update.call_args.kwargs if mock_update.call_args else {}
+                )
                 assert call_kwargs.get("attune_person") == "Alice"
 
 
@@ -991,9 +1051,7 @@ class TestAttuneStagnation:
 
         await _handle_attune(config, memory, {}, engine)
 
-        assert not [
-            key for key in get_tool_metadata() if key.startswith("stagnation_")
-        ]
+        assert not [key for key in get_tool_metadata() if key.startswith("stagnation_")]
 
     @pytest.mark.asyncio
     async def test_expired_derived_file_emits_no_stagnation_keys(
@@ -1049,9 +1107,7 @@ class TestAttuneStagnation:
     ) -> None:
         from ego_mcp.derived import stagnation as stagnation_lens
 
-        monkeypatch.setattr(
-            stagnation_lens, "STAGNATION_MODULATION_ENABLED", True
-        )
+        monkeypatch.setattr(stagnation_lens, "STAGNATION_MODULATION_ENABLED", True)
         monkeypatch.setattr(
             timezone_utils, "now", lambda: datetime(2026, 9, 17, 9, tzinfo=timezone.utc)
         )
@@ -1078,9 +1134,7 @@ class TestAttuneStagnation:
     ) -> None:
         from ego_mcp.derived import stagnation as stagnation_lens
 
-        monkeypatch.setattr(
-            stagnation_lens, "STAGNATION_MODULATION_ENABLED", True
-        )
+        monkeypatch.setattr(stagnation_lens, "STAGNATION_MODULATION_ENABLED", True)
         monkeypatch.setattr(
             timezone_utils, "now", lambda: datetime(2026, 9, 17, 9, tzinfo=timezone.utc)
         )
@@ -1106,9 +1160,7 @@ class TestAttuneStagnation:
     ) -> None:
         from ego_mcp.derived import stagnation as stagnation_lens
 
-        monkeypatch.setattr(
-            stagnation_lens, "STAGNATION_MODULATION_ENABLED", True
-        )
+        monkeypatch.setattr(stagnation_lens, "STAGNATION_MODULATION_ENABLED", True)
         monkeypatch.setattr(
             timezone_utils, "now", lambda: datetime(2026, 9, 17, 9, tzinfo=timezone.utc)
         )
@@ -1135,9 +1187,7 @@ class TestAttuneStagnation:
     ) -> None:
         from ego_mcp.derived import stagnation as stagnation_lens
 
-        monkeypatch.setattr(
-            stagnation_lens, "STAGNATION_MODULATION_ENABLED", True
-        )
+        monkeypatch.setattr(stagnation_lens, "STAGNATION_MODULATION_ENABLED", True)
         monkeypatch.setattr(
             timezone_utils, "now", lambda: datetime(2026, 9, 17, 9, tzinfo=timezone.utc)
         )
@@ -1163,9 +1213,7 @@ class TestAttuneStagnation:
     ) -> None:
         from ego_mcp.derived import stagnation as stagnation_lens
 
-        monkeypatch.setattr(
-            stagnation_lens, "STAGNATION_MODULATION_ENABLED", True
-        )
+        monkeypatch.setattr(stagnation_lens, "STAGNATION_MODULATION_ENABLED", True)
         now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
         monkeypatch.setattr(timezone_utils, "now", lambda: now)
         store = RelationshipStore(config.data_dir / "relationships" / "models.json")

@@ -23,8 +23,7 @@ def _make_memory(
     hours_ago: float = 1.0,
 ) -> Memory:
     ts = (
-        timezone_utils.now()
-        - __import__("datetime").timedelta(hours=hours_ago)
+        timezone_utils.now() - __import__("datetime").timedelta(hours=hours_ago)
     ).isoformat()
     return Memory(
         id=f"mem-{id(tags)}-{hours_ago}",
@@ -117,12 +116,19 @@ class TestNotionWeighting:
 class TestGenericCategories:
     def test_generic_category_downweighted(self) -> None:
         # 5 out of 6 memories are "daily" -> daily is generic (83%)
-        bg = [_make_memory(category=Category.DAILY, hours_ago=float(i)) for i in range(1, 6)]
-        bg.append(_make_memory(category=Category.TECHNICAL, tags=["rare"], hours_ago=1.0))
+        bg = [
+            _make_memory(category=Category.DAILY, hours_ago=float(i))
+            for i in range(1, 6)
+        ]
+        bg.append(
+            _make_memory(category=Category.TECHNICAL, tags=["rare"], hours_ago=1.0)
+        )
 
         # A recent memory with daily category should be downweighted
         recent_daily = _make_memory(category=Category.DAILY, hours_ago=0.5)
-        recent_tech = _make_memory(category=Category.TECHNICAL, tags=["rare"], hours_ago=0.5)
+        recent_tech = _make_memory(
+            category=Category.TECHNICAL, tags=["rare"], hours_ago=0.5
+        )
 
         result = derive_current_interests(
             recent_memories=[recent_daily, recent_tech],
@@ -154,8 +160,7 @@ class TestGenericCategories:
 class TestMaxInterests:
     def test_max_interests_respected(self) -> None:
         mems = [
-            _make_memory(tags=[f"topic-{i}"], hours_ago=float(i))
-            for i in range(10)
+            _make_memory(tags=[f"topic-{i}"], hours_ago=float(i)) for i in range(10)
         ]
         result = derive_current_interests(
             recent_memories=mems,

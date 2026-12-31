@@ -131,8 +131,14 @@ class TestConsolidationEngine:
         candidate = stats.merge_candidates[0]
         assert {candidate.memory_a_id, candidate.memory_b_id} == {m1.id, m2.id}
         assert candidate.distance == pytest.approx(0.05)
-        assert candidate.snippet_a == m1.content[:100] or candidate.snippet_a == m2.content[:100]
-        assert candidate.snippet_b == m1.content[:100] or candidate.snippet_b == m2.content[:100]
+        assert (
+            candidate.snippet_a == m1.content[:100]
+            or candidate.snippet_a == m2.content[:100]
+        )
+        assert (
+            candidate.snippet_b == m1.content[:100]
+            or candidate.snippet_b == m2.content[:100]
+        )
 
     @pytest.mark.asyncio
     async def test_merge_threshold_filters_out_candidates(
@@ -156,7 +162,9 @@ class TestConsolidationEngine:
         assert stats.merge_candidates == ()
 
     @pytest.mark.asyncio
-    async def test_max_merge_candidates_limits_results(self, store: MemoryStore) -> None:
+    async def test_max_merge_candidates_limits_results(
+        self, store: MemoryStore
+    ) -> None:
         m1 = await store.save(content="limit pair 1a")
         m2 = await store.save(content="limit pair 1b")
         m3 = await store.save(content="limit pair 2a")
@@ -383,7 +391,10 @@ class TestConsolidationEngine:
         assert stats.replay_events == 0
         assert len(stats.merge_candidates) == 1
         pair = stats.merge_candidates[0]
-        assert {pair.memory_a_id, pair.memory_b_id} == {recent_memory.id, older_memory.id}
+        assert {pair.memory_a_id, pair.memory_b_id} == {
+            recent_memory.id,
+            older_memory.id,
+        }
 
     @pytest.mark.asyncio
     async def test_detected_clusters_reports_fully_connected_groups(
@@ -400,7 +411,9 @@ class TestConsolidationEngine:
         engine = ConsolidationEngine()
         stats = await engine.run(store, window_hours=24)
 
-        assert any(set(cluster) == {m1.id, m2.id, m3.id} for cluster in stats.detected_clusters)
+        assert any(
+            set(cluster) == {m1.id, m2.id, m3.id} for cluster in stats.detected_clusters
+        )
 
     @pytest.mark.asyncio
     async def test_run_prunes_low_confidence_links(self, store: MemoryStore) -> None:
@@ -733,7 +746,9 @@ class TestConsolidationEngine:
                 last_reinforced="2026-02-11T12:00:00+00:00",
             )
         )
-        monkeypatch.setattr(backend_handlers_mod, "get_notion_store", lambda: notion_store)
+        monkeypatch.setattr(
+            backend_handlers_mod, "get_notion_store", lambda: notion_store
+        )
         monkeypatch.setattr(
             "ego_mcp.notion.timezone_utils.now",
             lambda: datetime.fromisoformat("2026-02-20T12:00:00+00:00"),
@@ -806,7 +821,9 @@ class TestConsolidationEngine:
                 last_reinforced="2026-01-01T12:00:00+00:00",
             )
         )
-        monkeypatch.setattr(backend_handlers_mod, "get_notion_store", lambda: notion_store)
+        monkeypatch.setattr(
+            backend_handlers_mod, "get_notion_store", lambda: notion_store
+        )
         monkeypatch.setattr(
             "ego_mcp.notion.timezone_utils.now",
             lambda: datetime.fromisoformat("2026-02-20T12:00:00+00:00"),
@@ -875,14 +892,16 @@ class TestPersonBackfill:
             rels_path = Path(config.data_dir) / "relationships" / "models.json"
             rels_path.parent.mkdir(parents=True, exist_ok=True)
             rels_path.write_text(
-                json.dumps({
-                    "alice": {
-                        "name": "Alice",
-                        "trust_level": 0.7,
-                        "total_interactions": 10,
-                        "shared_episode_ids": [ep_id],
+                json.dumps(
+                    {
+                        "alice": {
+                            "name": "Alice",
+                            "trust_level": 0.7,
+                            "total_interactions": 10,
+                            "shared_episode_ids": [ep_id],
+                        }
                     }
-                }),
+                ),
                 encoding="utf-8",
             )
 
@@ -937,14 +956,16 @@ class TestPersonBackfill:
             rels_path = Path(config.data_dir) / "relationships" / "models.json"
             rels_path.parent.mkdir(parents=True, exist_ok=True)
             rels_path.write_text(
-                json.dumps({
-                    "alice": {
-                        "name": "Alice",
-                        "trust_level": 0.7,
-                        "total_interactions": 10,
-                        "shared_episode_ids": [ep_id],
+                json.dumps(
+                    {
+                        "alice": {
+                            "name": "Alice",
+                            "trust_level": 0.7,
+                            "total_interactions": 10,
+                            "shared_episode_ids": [ep_id],
+                        }
                     }
-                }),
+                ),
                 encoding="utf-8",
             )
 
@@ -1010,14 +1031,16 @@ class TestPersonBackfill:
             rels_path = Path(config.data_dir) / "relationships" / "models.json"
             rels_path.parent.mkdir(parents=True, exist_ok=True)
             rels_path.write_text(
-                json.dumps({
-                    "alice": {
-                        "name": "Alice",
-                        "trust_level": 0.7,
-                        "total_interactions": 10,
-                        "shared_episode_ids": [ep_id],
+                json.dumps(
+                    {
+                        "alice": {
+                            "name": "Alice",
+                            "trust_level": 0.7,
+                            "total_interactions": 10,
+                            "shared_episode_ids": [ep_id],
+                        }
                     }
-                }),
+                ),
                 encoding="utf-8",
             )
 
@@ -1028,6 +1051,7 @@ class TestPersonBackfill:
             assert "Backfilled involved_person_ids for" in text
             # Count how many memories were actually backfilled by checking the count
             import re
+
             match = re.search(r"Backfilled involved_person_ids for (\d+)", text)
             assert match is not None
             backfilled_count = int(match.group(1))
@@ -1055,14 +1079,16 @@ class TestPersonBackfill:
             rels_path = Path(config.data_dir) / "relationships" / "models.json"
             rels_path.parent.mkdir(parents=True, exist_ok=True)
             rels_path.write_text(
-                json.dumps({
-                    "alice": {
-                        "name": "Alice",
-                        "trust_level": 0.7,
-                        "total_interactions": 10,
-                        "shared_episode_ids": [],
+                json.dumps(
+                    {
+                        "alice": {
+                            "name": "Alice",
+                            "trust_level": 0.7,
+                            "total_interactions": 10,
+                            "shared_episode_ids": [],
+                        }
                     }
-                }),
+                ),
                 encoding="utf-8",
             )
 

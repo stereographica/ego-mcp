@@ -24,7 +24,9 @@ def trust_words(trust: float) -> str:
     return "the kind of trust you don't need to name"
 
 
-def history_words(first_interaction: str, total_interactions: int, now: datetime) -> str:
+def history_words(
+    first_interaction: str, total_interactions: int, now: datetime
+) -> str:
     if total_interactions < 5:
         return "still new to each other"
 

@@ -36,7 +36,7 @@ def _clamp_question_importance(value: Any) -> int:
     """Clamp question importance to the supported 1-5 range."""
     try:
         importance = int(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         importance = 3
     return max(1, min(5, importance))
 
@@ -105,7 +105,11 @@ def normalize_question_log(raw: Any) -> list[dict[str, Any]]:
         )
         lineage = item.get("lineage", [])
         entry["lineage"] = (
-            [str(question_id) for question_id in lineage if isinstance(question_id, str)]
+            [
+                str(question_id)
+                for question_id in lineage
+                if isinstance(question_id, str)
+            ]
             if isinstance(lineage, list)
             else []
         )
@@ -244,8 +248,7 @@ class SelfModelStore:
             valid_fields = ", ".join(sorted(_UPDATABLE_FIELDS))
             invalid = ", ".join(invalid_fields)
             raise ValueError(
-                f"Invalid self-model field(s): {invalid}. "
-                f"Valid fields: {valid_fields}"
+                f"Invalid self-model field(s): {invalid}. Valid fields: {valid_fields}"
             )
         for key, value in patch.items():
             expected = _FIELD_TYPES.get(key)
@@ -366,7 +369,9 @@ class SelfModelStore:
             <= QUESTION_ACTIVE_MIN_SALIENCE
         ]
         active.sort(key=lambda item: float(item.get("salience", 0.0)), reverse=True)
-        resurfacing.sort(key=lambda item: float(item.get("salience", 0.0)), reverse=True)
+        resurfacing.sort(
+            key=lambda item: float(item.get("salience", 0.0)), reverse=True
+        )
         return active[:max_active], resurfacing[:max_resurfacing]
 
     def get_unresolved_questions_with_salience(self) -> list[dict[str, Any]]:

@@ -79,9 +79,7 @@ def _memory_store(results: list[MemorySearchResult]) -> MagicMock:
     return store
 
 
-async def _recall(
-    config: EgoConfig, store: MagicMock, **extra: Any
-) -> str:
+async def _recall(config: EgoConfig, store: MagicMock, **extra: Any) -> str:
     return await mem_mod._handle_recall(
         config,
         cast(MemoryStore, store),
@@ -167,7 +165,9 @@ async def test_nothing_is_written_when_recall_finds_nothing(
 async def test_explicit_filters_are_still_recorded(config: EgoConfig) -> None:
     store = _memory_store([_result("mem_a"), _result("mem_b")])
 
-    await _recall(config, store, category_filter="introspection", date_from="2026-01-01")
+    await _recall(
+        config, store, category_filter="introspection", date_from="2026-01-01"
+    )
 
     assert _lines(config)[0]["ids"] == ["mem_a", "mem_b"]
 

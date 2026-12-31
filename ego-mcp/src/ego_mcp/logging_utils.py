@@ -197,8 +197,7 @@ def install_global_exception_hooks() -> None:
     def _thread_hook(args: threading.ExceptHookArgs) -> None:
         if args.exc_value is not None:
             exc_info: (
-                tuple[type[BaseException], BaseException, Any]
-                | tuple[None, None, None]
+                tuple[type[BaseException], BaseException, Any] | tuple[None, None, None]
             ) = (args.exc_type, args.exc_value, args.exc_traceback)
         else:
             exc_info = (None, None, None)

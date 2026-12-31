@@ -22,7 +22,11 @@ def join_names(names: list[str]) -> str:
     Comma-separated, as it always was, unless that could not be split again.
     """
     joined = ",".join(names)
-    return joined if split_names(joined) == names else json.dumps(names, ensure_ascii=False)
+    return (
+        joined
+        if split_names(joined) == names
+        else json.dumps(names, ensure_ascii=False)
+    )
 
 
 def split_names(raw: object) -> list[str]:
@@ -49,7 +53,9 @@ def memory_to_chromadb(memory: Memory) -> dict[str, Any]:
     body_state = memory.emotional_trace.body_state
     return {
         "emotion": memory.emotional_trace.primary.value,
-        "secondary": ",".join(emotion.value for emotion in memory.emotional_trace.secondary),
+        "secondary": ",".join(
+            emotion.value for emotion in memory.emotional_trace.secondary
+        ),
         "intensity": float(memory.emotional_trace.intensity),
         "importance": int(memory.importance),
         "category": memory.category.value,
@@ -89,7 +95,7 @@ def access_log_from_json(raw: Any) -> list[dict[str, str]]:
         return []
     try:
         payload = json.loads(raw)
-    except (json.JSONDecodeError, TypeError, ValueError):
+    except json.JSONDecodeError, TypeError, ValueError:
         return []
     if not isinstance(payload, list):
         return []
@@ -138,9 +144,9 @@ def memory_from_chromadb(
                             note=link_data.get("note", ""),
                         )
                     )
-                except (ValueError, TypeError):
+                except ValueError, TypeError:
                     pass
-        except (json.JSONDecodeError, TypeError):
+        except json.JSONDecodeError, TypeError:
             pass
 
     secondary: list[Emotion] = []
@@ -161,7 +167,7 @@ def memory_from_chromadb(
                 body_state = BodyState(
                     time_phase=str(payload.get("time_phase", "unknown")),
                 )
-        except (json.JSONDecodeError, TypeError):
+        except json.JSONDecodeError, TypeError:
             body_state = None
 
     is_private = is_private_metadata(metadata)

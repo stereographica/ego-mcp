@@ -55,7 +55,9 @@ def _age_words_from_timestamp(timestamp: str, now: datetime) -> str:
     parsed = _parse_time(timestamp)
     if parsed is None:
         return approx_duration_words(0.0)
-    elapsed_days = max(0.0, (timezone_utils.localize(now) - parsed).total_seconds() / 86400.0)
+    elapsed_days = max(
+        0.0, (timezone_utils.localize(now) - parsed).total_seconds() / 86400.0
+    )
     return approx_duration_words(elapsed_days)
 
 
@@ -63,7 +65,9 @@ def _shared_tags(left: list[str], right: list[str]) -> set[str]:
     return {
         tag
         for tag in left
-        if isinstance(tag, str) and tag and tag in {r for r in right if isinstance(r, str)}
+        if isinstance(tag, str)
+        and tag
+        and tag in {r for r in right if isinstance(r, str)}
     }
 
 
@@ -180,7 +184,9 @@ def _memory_tension_deposit(
         ),
         key=lambda result: (float(result.distance), result.memory.id),
     )
-    candidates: list[tuple[float, str, str, MemorySearchResult, MemorySearchResult]] = []
+    candidates: list[
+        tuple[float, str, str, MemorySearchResult, MemorySearchResult]
+    ] = []
     for index, left in enumerate(nearby):
         for right in nearby[index + 1 :]:
             left_id = left.memory.id
@@ -190,9 +196,9 @@ def _memory_tension_deposit(
             pair = tuple(sorted((left_id, right_id)))
             if pair in existing_pairs:
                 continue
-            if len(_shared_tags(_memory_tags(left.memory), _memory_tags(right.memory))) < (
-                RIPENING_TENSION_SHARED_TAGS_MIN
-            ):
+            if len(
+                _shared_tags(_memory_tags(left.memory), _memory_tags(right.memory))
+            ) < (RIPENING_TENSION_SHARED_TAGS_MIN):
                 continue
             if not _has_opposed_valence(
                 float(left.memory.emotional_trace.valence),
@@ -249,9 +255,15 @@ def _notion_tension_deposit(
                 continue
             left_tags = _notion_tags(left)
             right_tags = _notion_tags(right)
-            if len(_shared_tags(left_tags, right_tags)) < RIPENING_TENSION_SHARED_TAGS_MIN:
+            if (
+                len(_shared_tags(left_tags, right_tags))
+                < RIPENING_TENSION_SHARED_TAGS_MIN
+            ):
                 continue
-            if not (set(left_tags).intersection(nearby_tags) or set(right_tags).intersection(nearby_tags)):
+            if not (
+                set(left_tags).intersection(nearby_tags)
+                or set(right_tags).intersection(nearby_tags)
+            ):
                 continue
             if not _has_opposed_valence(float(left.valence), float(right.valence)):
                 continue
@@ -356,7 +368,9 @@ def should_show_ripening_presence(
     entries: list[dict[str, Any]],
     rng: RandomLike = random,
 ) -> bool:
-    return has_ripening_presence(entries) and rng.random() < RIPENING_PRESENCE_PROBABILITY
+    return (
+        has_ripening_presence(entries) and rng.random() < RIPENING_PRESENCE_PROBABILITY
+    )
 
 
 async def _memory_snippet_line(

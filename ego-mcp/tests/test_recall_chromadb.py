@@ -70,7 +70,9 @@ async def test_hopfield_scores_reach_the_ranking(
 # -- filters -----------------------------------------------------------------
 
 
-def add_rows(store: MemoryStore, rows: dict[str, tuple[str, dict[str, object]]]) -> None:
+def add_rows(
+    store: MemoryStore, rows: dict[str, tuple[str, dict[str, object]]]
+) -> None:
     """Add memories with given metadata; each value is (vector name, metadata)."""
     store._ensure_connected().add(
         ids=list(rows),
