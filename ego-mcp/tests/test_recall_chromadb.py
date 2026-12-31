@@ -93,10 +93,11 @@ async def test_filters_find_a_match_behind_many_closer_memories(
 ) -> None:
     recent = {"timestamp": "2026-05-01T00:00:00+00:00", "valence": 0.5, "arousal": 0.2}
     old = {"timestamp": "2024-05-01T00:00:00+00:00", "valence": -0.9, "arousal": 0.9}
-    add_rows(
-        store,
-        {**{f"near_{i}": ("near", recent) for i in range(60)}, "match": ("far", old)},
-    )
+    # Distinct vectors: ChromaDB's index cannot route past a crowd of equal ones.
+    crowd = {f"near_{i}": (f"near_{i}", recent) for i in range(60)}
+    for index, name in enumerate(crowd):
+        VECTORS[name] = [1.0, 0.0, index / 100, 0.2]
+    add_rows(store, {**crowd, "match": ("far", old)})
 
     found = await store.search("query", n_results=3, **conditions)
     recalled = await store.recall(
