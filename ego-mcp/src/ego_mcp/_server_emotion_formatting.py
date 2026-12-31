@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime, timedelta
-from typing import Callable
 
 from ego_mcp import timezone_utils
 from ego_mcp._log_privacy import mark_memory_text
@@ -12,50 +11,7 @@ from ego_mcp._memory_formatting import format_memory_by_decay
 from ego_mcp.memory import calculate_time_decay, count_emotions_weighted
 from ego_mcp.types import Memory, MemorySearchResult
 
-_relative_time_override: Callable[[str, datetime | None], str] | None = None
-_calculate_time_decay_override: Callable[..., float] | None = None
 _STILL_OPEN_MARKER = "still open:"
-
-
-def configure_overrides(
-    *,
-    relative_time: Callable[[str, datetime | None], str] | None = None,
-    calculate_time_decay_fn: Callable[..., float] | None = None,
-) -> None:
-    """Configure callables used for test-time override injection."""
-    global _relative_time_override, _calculate_time_decay_override
-    _relative_time_override = relative_time
-    _calculate_time_decay_override = calculate_time_decay_fn
-
-
-def _call_relative_time(timestamp: str, now: datetime | None = None) -> str:
-    if _relative_time_override is not None:
-        return _relative_time_override(timestamp, now)
-    return _relative_time(timestamp, now)
-
-
-def _call_calculate_time_decay(
-    timestamp: str,
-    now: datetime | None = None,
-    half_life_days: float = 30.0,
-    link_confidence_max: float = 0.0,
-    access_count: int = 0,
-) -> float:
-    if _calculate_time_decay_override is not None:
-        return _calculate_time_decay_override(
-            timestamp,
-            now=now,
-            half_life_days=half_life_days,
-            link_confidence_max=link_confidence_max,
-            access_count=access_count,
-        )
-    return calculate_time_decay(
-        timestamp,
-        now=now,
-        half_life_days=half_life_days,
-        link_confidence_max=link_confidence_max,
-        access_count=access_count,
-    )
 
 
 def _truncate_for_quote(text: str, limit: int = 220) -> str:
@@ -132,7 +88,7 @@ def _format_recall_entry(
     if now is None:
         now = timezone_utils.now()
     memory = result.memory
-    age = _call_relative_time(memory.timestamp, now=now)
+    age = _relative_time(memory.timestamp, now=now)
     formatted = format_memory_by_decay(memory, result.decay, now=now).splitlines()
     if not formatted:
         formatted = [_quote_memory(memory, 70)]
@@ -248,7 +204,7 @@ def _format_recent_emotion_layer(memories: list[Memory], now: datetime) -> str:
     ordered_selected = [m for m in recent if m.id in selected_ids][:3]
     peak_id = peak.id
     for memory in ordered_selected:
-        age = _call_relative_time(memory.timestamp, now=now)
+        age = _relative_time(memory.timestamp, now=now)
         emotion = memory.emotional_trace.primary.value
         parts = [f"{emotion}"]
         if memory.id == peak_id:
@@ -343,8 +299,7 @@ def _format_month_emotion_layer(memories: list[Memory], now: datetime) -> str:
         ]
         if candidate_memories:
             candidate_decay = sum(
-                _call_calculate_time_decay(m.timestamp, now=now)
-                for m in candidate_memories
+                calculate_time_decay(m.timestamp, now=now) for m in candidate_memories
             ) / len(candidate_memories)
     if fading_emotion and candidate_decay <= 0.5:
         lines.append(

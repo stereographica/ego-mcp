@@ -9,7 +9,7 @@ import sys
 from datetime import date, datetime
 from inspect import isawaitable
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, Callable
 
 from ego_mcp import timezone_utils
 from ego_mcp._log_privacy import mark_memory_text, mark_private_text
@@ -69,7 +69,6 @@ from ego_mcp.derived.words import count_words, span_words
 from ego_mcp.desire import DesireEngine
 from ego_mcp.desire_blend import blend_desires
 from ego_mcp.embers import generate_embers
-from ego_mcp.interoception import get_body_state
 from ego_mcp.memory import MemoryStore
 from ego_mcp.notion import (
     analyze_notion_network,
@@ -96,67 +95,6 @@ from ego_mcp.scaffolds import (
 )
 from ego_mcp.self_model import QUESTION_ACTIVE_MIN_SALIENCE, SelfModelStore
 from ego_mcp.types import Memory, Notion
-
-_relationship_snapshot_override: (
-    Callable[[EgoConfig, MemoryStore, str], Awaitable[str]] | None
-) = None
-_derive_desire_modulation_override: (
-    Callable[
-        ..., Awaitable[tuple[dict[str, float], dict[str, float], dict[str, float]]]
-    ]
-    | None
-) = None
-_get_body_state_override: Callable[[], dict[str, Any]] | None = None
-
-
-def configure_overrides(
-    *,
-    relationship_snapshot: Callable[[EgoConfig, MemoryStore, str], Awaitable[str]]
-    | None = None,
-    derive_desire_modulation: Callable[
-        ...,
-        Awaitable[tuple[dict[str, float], dict[str, float], dict[str, float]]],
-    ]
-    | None = None,
-    get_body_state_fn: Callable[[], dict[str, Any]] | None = None,
-) -> None:
-    """Configure callables used for test-time override injection."""
-    global \
-        _relationship_snapshot_override, \
-        _derive_desire_modulation_override, \
-        _get_body_state_override
-    _relationship_snapshot_override = relationship_snapshot
-    _derive_desire_modulation_override = derive_desire_modulation
-    _get_body_state_override = get_body_state_fn
-
-
-async def _call_relationship_snapshot(
-    config: EgoConfig, memory: MemoryStore, person: str
-) -> str:
-    if _relationship_snapshot_override is not None:
-        return await _relationship_snapshot_override(config, memory, person)
-    return await _relationship_snapshot(config, memory, person)
-
-
-async def _call_derive_desire_modulation(
-    memory: MemoryStore,
-    *,
-    fading_important_questions: list[dict[str, Any]] | None = None,
-    recent_memories: list[Any] | None = None,
-) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
-    if _derive_desire_modulation_override is not None:
-        return await _derive_desire_modulation_override(memory)
-    return await _derive_desire_modulation(
-        memory,
-        fading_important_questions=fading_important_questions,
-        recent_memories=recent_memories,
-    )
-
-
-def _call_get_body_state() -> dict[str, Any]:
-    if _get_body_state_override is not None:
-        return _get_body_state_override()
-    return get_body_state()
 
 
 def _last_interaction_words(timestamp: str, now: datetime) -> str:
@@ -960,7 +898,7 @@ async def _handle_wake_up(
     parts.append(f"Desire currents: {desire_summary}")
 
     # 6. Relationship note
-    relationship_line = await _call_relationship_snapshot(
+    relationship_line = await _relationship_snapshot(
         config, memory, config.companion_name
     )
     parts.append(relationship_line)
@@ -1041,7 +979,7 @@ async def _handle_introspect(
         introspect_context_boosts,
         introspect_emotional_modulation,
         introspect_prediction_error,
-    ) = await _call_derive_desire_modulation(
+    ) = await _derive_desire_modulation(
         memory,
         fading_important_questions=fading_questions,
         recent_memories=recent_all,
@@ -1219,7 +1157,7 @@ async def _handle_introspect(
                     f"- {name}: {direction} ({delta:+.2f} from baseline)"
                 )
 
-    relationship_summary = await _call_relationship_snapshot(
+    relationship_summary = await _relationship_snapshot(
         config, memory, config.companion_name
     )
 

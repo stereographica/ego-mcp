@@ -61,12 +61,12 @@ def _override_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(
         attune_mod,
-        "_derive_desire_modulation_override",
+        "_derive_desire_modulation",
         fake_modulation,
     )
     monkeypatch.setattr(
         attune_mod,
-        "_get_body_state_override",
+        "get_body_state",
         lambda: {"time_phase": "morning"},
     )
 
@@ -79,11 +79,11 @@ def _runtime_accessors(monkeypatch: pytest.MonkeyPatch) -> None:
     mock_impulse = MagicMock()
     mock_impulse.consume_event.return_value = {}
     mock_impulse.consume_boosts.return_value = {}
-    monkeypatch.setattr(runtime, "_impulse_manager_getter", lambda: mock_impulse)
+    monkeypatch.setattr(runtime.current, "impulse", mock_impulse)
 
     mock_notion_store = MagicMock()
     mock_notion_store.list_all.return_value = []
-    monkeypatch.setattr(runtime, "_notion_store_getter", lambda: mock_notion_store)
+    monkeypatch.setattr(runtime.current, "notions", mock_notion_store)
 
 
 class TestHandleAttune:
@@ -287,7 +287,7 @@ class TestHandleAttune:
         )
         monkeypatch.setattr(
             attune_mod,
-            "_get_body_state_override",
+            "get_body_state",
             lambda: {"time_phase": "unknown"},
         )
         monkeypatch.setattr(
@@ -334,7 +334,7 @@ class TestHandleAttune:
         )
         monkeypatch.setattr(
             attune_mod,
-            "_get_body_state_override",
+            "get_body_state",
             lambda: {"time_phase": "unknown"},
         )
         monkeypatch.setattr(
@@ -381,7 +381,7 @@ class TestHandleAttune:
         )
         monkeypatch.setattr(
             attune_mod,
-            "_get_body_state_override",
+            "get_body_state",
             lambda: {"time_phase": "unknown"},
         )
         monkeypatch.setattr(
@@ -710,28 +710,11 @@ class TestListNotionsSafe:
         import ego_mcp._server_runtime as runtime
 
         monkeypatch.setattr(
-            runtime,
-            "_notion_store_getter",
-            lambda: (_ for _ in ()).throw(RuntimeError("no store")),
+            runtime.current,
+            "notions",
+            None,
         )
         assert _list_notions_safe() == []
-
-
-class TestCallGetBodyState:
-    """Test _call_get_body_state without override (line 52)."""
-
-    def test_real_body_state_called(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Line 52: when override is None, real get_body_state is called."""
-        import ego_mcp._server_surface_attune as attune_mod
-
-        monkeypatch.setattr(attune_mod, "_get_body_state_override", None)
-        monkeypatch.setattr(
-            attune_mod,
-            "get_body_state",
-            lambda: {"time_phase": "afternoon"},
-        )
-        result = attune_mod._call_get_body_state()
-        assert result["time_phase"] == "afternoon"
 
 
 class TestAttunePersonOption:
@@ -767,7 +750,6 @@ class TestAttunePersonOption:
 
     def test_attune_uses_specified_person(self, tmp_path: Path) -> None:
         """person 指定で指定人物の relationship snapshot が応答に含まれる."""
-        import ego_mcp._server_context as ctx_mod
         import ego_mcp._server_surface_attune as attune_mod
         from ego_mcp.config import EgoConfig
         from ego_mcp.desire import DesireEngine
@@ -798,7 +780,7 @@ class TestAttunePersonOption:
 
         import unittest.mock as mock
 
-        with mock.patch.object(ctx_mod, "_relationship_store", return_value=rs):
+        with mock.patch.object(attune_mod, "_relationship_store", return_value=rs):
             result = asyncio.run(
                 attune_mod._handle_attune(
                     config, mem_store, {"person": "Alice"}, engine
@@ -816,7 +798,6 @@ class TestAttunePersonOption:
 
     def test_attune_resolves_alias(self, tmp_path: Path) -> None:
         """alias 指定で canonical name に解決される."""
-        import ego_mcp._server_context as ctx_mod
         import ego_mcp._server_surface_attune as attune_mod
         from ego_mcp.config import EgoConfig
         from ego_mcp.desire import DesireEngine
@@ -853,7 +834,7 @@ class TestAttunePersonOption:
 
         import unittest.mock as mock
 
-        with mock.patch.object(ctx_mod, "_relationship_store", return_value=rs):
+        with mock.patch.object(attune_mod, "_relationship_store", return_value=rs):
             result = asyncio.run(
                 attune_mod._handle_attune(
                     config, mem_store, {"person": "Alicia"}, engine
@@ -864,7 +845,6 @@ class TestAttunePersonOption:
 
     def test_attune_telemetry_includes_person(self, tmp_path: Path) -> None:
         """tool_metadata に attune_person が含まれる."""
-        import ego_mcp._server_context as ctx_mod
         import ego_mcp._server_surface_attune as attune_mod
         from ego_mcp.config import EgoConfig
         from ego_mcp.desire import DesireEngine
@@ -895,7 +875,7 @@ class TestAttunePersonOption:
 
         import unittest.mock as mock
 
-        with mock.patch.object(ctx_mod, "_relationship_store", return_value=rs):
+        with mock.patch.object(attune_mod, "_relationship_store", return_value=rs):
             with mock.patch.object(attune_mod, "update_tool_metadata") as mock_update:
                 asyncio.run(
                     attune_mod._handle_attune(

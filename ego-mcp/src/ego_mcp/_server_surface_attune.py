@@ -7,10 +7,15 @@ import random
 import sys
 from datetime import datetime, timedelta
 from inspect import isawaitable
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 from ego_mcp import timezone_utils
 from ego_mcp._log_privacy import mark_private_text
+from ego_mcp._server_context import (
+    _derive_desire_modulation,
+    _fading_important_questions,
+    _relationship_store,
+)
 from ego_mcp._server_emotion_formatting import (
     _format_recent_emotion_layer,
     _truncate_for_quote,
@@ -52,35 +57,6 @@ from ego_mcp.ripening import should_show_ripening_presence
 from ego_mcp.scaffolds import SCAFFOLD_ATTUNE, compose_response, render
 from ego_mcp.self_model import SelfModelStore
 from ego_mcp.types import Memory, Notion
-
-_derive_desire_modulation_override: (
-    Callable[
-        ..., Awaitable[tuple[dict[str, float], dict[str, float], dict[str, float]]]
-    ]
-    | None
-) = None
-_get_body_state_override: Callable[[], dict[str, Any]] | None = None
-
-
-def configure_overrides(
-    *,
-    derive_desire_modulation: Callable[
-        ...,
-        Awaitable[tuple[dict[str, float], dict[str, float], dict[str, float]]],
-    ]
-    | None = None,
-    get_body_state_fn: Callable[[], dict[str, Any]] | None = None,
-) -> None:
-    """Configure callables used for test-time override injection."""
-    global _derive_desire_modulation_override, _get_body_state_override
-    _derive_desire_modulation_override = derive_desire_modulation
-    _get_body_state_override = get_body_state_fn
-
-
-def _call_get_body_state() -> dict[str, Any]:
-    if _get_body_state_override is not None:
-        return _get_body_state_override()
-    return get_body_state()
 
 
 def _list_notions_safe() -> list[Notion]:
@@ -164,8 +140,6 @@ async def _handle_attune(
     now = timezone_utils.now()
 
     # Resolve target person for this attune call
-    from ego_mcp._server_context import _relationship_store
-
     _ws = _relationship_store(config)
     person = args.get("person", config.companion_name)
     resolved = _ws.resolve_person(person)
@@ -185,11 +159,6 @@ async def _handle_attune(
         created_emergent.append(recent_emergent)
     created_emergent.extend(desire.generate_emergent_desires(_list_notions_safe()))
 
-    from ego_mcp._server_context import (
-        _derive_desire_modulation,
-        _fading_important_questions,
-    )
-
     self_store = SelfModelStore(config.data_dir / "self_model.json")
     fading_questions = _fading_important_questions(memory, store=self_store)
     ripening_presence_shown = should_show_ripening_presence(
@@ -197,22 +166,15 @@ async def _handle_attune(
         random,
     )
 
-    if _derive_desire_modulation_override is not None:
-        (
-            context_boosts,
-            emotional_modulation,
-            prediction_error,
-        ) = await _derive_desire_modulation_override(memory)
-    else:
-        (
-            context_boosts,
-            emotional_modulation,
-            prediction_error,
-        ) = await _derive_desire_modulation(
-            memory,
-            fading_important_questions=fading_questions,
-            recent_memories=recent_all,
-        )
+    (
+        context_boosts,
+        emotional_modulation,
+        prediction_error,
+    ) = await _derive_desire_modulation(
+        memory,
+        fading_important_questions=fading_questions,
+        recent_memories=recent_all,
+    )
 
     levels = desire.compute_levels_with_modulation(
         context_boosts=context_boosts,
@@ -230,7 +192,7 @@ async def _handle_attune(
         levels[name] = round(min(1.0, max(0.0, levels.get(name, 0.0) + amount)), 3)
 
     # Body sense adjustments
-    body_state = _call_get_body_state()
+    body_state = get_body_state()
     phase = body_state.get("time_phase", "unknown")
 
     if phase == "late_night":

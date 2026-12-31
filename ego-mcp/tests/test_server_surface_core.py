@@ -55,13 +55,8 @@ def _override_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
         return {}, {}, {}
 
-    monkeypatch.setattr(
-        core_mod, "_relationship_snapshot_override", fake_relationship_snapshot
-    )
-    monkeypatch.setattr(core_mod, "_derive_desire_modulation_override", fake_derive)
-    monkeypatch.setattr(
-        core_mod, "_get_body_state_override", lambda: {"time_phase": "morning"}
-    )
+    monkeypatch.setattr(core_mod, "_relationship_snapshot", fake_relationship_snapshot)
+    monkeypatch.setattr(core_mod, "_derive_desire_modulation", fake_derive)
 
 
 class TestSanitizeImpulseEvent:

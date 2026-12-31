@@ -11,9 +11,9 @@ from unittest.mock import MagicMock
 import pytest
 
 import ego_mcp._server_backend_handlers as backend_mod
+import ego_mcp._server_runtime as runtime_mod
 import ego_mcp._server_surface_attune as attune_mod
 import ego_mcp._server_surface_core as core_mod
-import ego_mcp.server as server_mod
 from ego_mcp import timezone_utils
 from ego_mcp._server_backend_handlers import _handle_update_self
 from ego_mcp._server_runtime import get_tool_metadata, reset_tool_metadata
@@ -64,11 +64,9 @@ def _surface_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
         return {}, {}, {}
 
-    monkeypatch.setattr(
-        core_mod, "_relationship_snapshot_override", fake_relationship_snapshot
-    )
-    monkeypatch.setattr(core_mod, "_derive_desire_modulation_override", fake_derive)
-    monkeypatch.setattr(attune_mod, "_derive_desire_modulation_override", fake_derive)
+    monkeypatch.setattr(core_mod, "_relationship_snapshot", fake_relationship_snapshot)
+    monkeypatch.setattr(core_mod, "_derive_desire_modulation", fake_derive)
+    monkeypatch.setattr(attune_mod, "_derive_desire_modulation", fake_derive)
     monkeypatch.setattr(
         core_mod, "get_notion_store", lambda: NotionStore(Path("/tmp/no-notions.json"))
     )
@@ -721,9 +719,9 @@ async def test_reunion_frames_attach_one_shared_question(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        server_mod, "_notions", NotionStore(config.data_dir / "notions.json")
+        runtime_mod.current, "notions", NotionStore(config.data_dir / "notions.json")
     )
-    monkeypatch.setattr(server_mod, "_impulse", ImpulseManager())
+    monkeypatch.setattr(runtime_mod.current, "impulse", ImpulseManager())
     now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
     monkeypatch.setattr(timezone_utils, "now", lambda: now)
     relationships = RelationshipStore(config.data_dir / "relationships" / "models.json")
@@ -776,9 +774,9 @@ async def test_attune_ripening_presence_probability_and_non_disclosure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        server_mod, "_notions", NotionStore(config.data_dir / "notions.json")
+        runtime_mod.current, "notions", NotionStore(config.data_dir / "notions.json")
     )
-    monkeypatch.setattr(server_mod, "_impulse", ImpulseManager())
+    monkeypatch.setattr(runtime_mod.current, "impulse", ImpulseManager())
     reset_tool_metadata()
     now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
     monkeypatch.setattr(timezone_utils, "now", lambda: now)

@@ -94,8 +94,6 @@ EMOTION_DEFAULTS: dict[str, tuple[float, float, float]] = {
     "melancholy": (0.5, -0.4, 0.2),
     "surprised": (0.7, 0.1, 0.9),
 }
-_relative_time_override: Callable[[str, datetime | None], str] | None = None
-_get_body_state_override: Callable[[], dict[str, Any]] | None = None
 _last_tool_context: dict[str, dict[str, object]] = {}
 _ANTICIPATED_AT_PARSE_NOTE = (
     "Note: anticipated_at could not be read as a time — held as a regular memory."
@@ -122,29 +120,6 @@ REREAD_MAX_MOOD_WORDS = 4
 # Deliberately process-local and single-slot: suppresses only the immediate
 # repeat of the same memory, and is forgotten on restart.
 _last_reread_presented_id: str | None = None
-
-
-def configure_overrides(
-    *,
-    relative_time: Callable[[str, datetime | None], str] | None = None,
-    get_body_state_fn: Callable[[], dict[str, Any]] | None = None,
-) -> None:
-    """Configure callables used for test-time override injection."""
-    global _relative_time_override, _get_body_state_override
-    _relative_time_override = relative_time
-    _get_body_state_override = get_body_state_fn
-
-
-def _call_relative_time(timestamp: str, now: datetime | None = None) -> str:
-    if _relative_time_override is not None:
-        return _relative_time_override(timestamp, now)
-    return _relative_time(timestamp, now=now)
-
-
-def _call_get_body_state() -> dict[str, Any]:
-    if _get_body_state_override is not None:
-        return _get_body_state_override()
-    return get_body_state()
 
 
 def _set_tool_context(name: str, context: dict[str, object]) -> None:
@@ -334,7 +309,7 @@ def _echo_lines(echoes: list[MemorySearchResult]) -> list[str]:
     """Format up to two memories that resonate with the saved one."""
     openings = ("This echoes something from", "And faintly, something from")
     return [
-        f"{opening} [{_call_relative_time(echo.memory.timestamp)}]: "
+        f"{opening} [{_relative_time(echo.memory.timestamp)}]: "
         f"{_quote_memory(echo.memory, 70)}"
         for opening, echo in zip(openings, echoes)
     ]
@@ -538,13 +513,13 @@ async def _handle_remember(
         category=params.category,
         valence=params.valence,
         arousal=params.arousal,
-        body_state=args.get("body_state") or _call_get_body_state(),
+        body_state=args.get("body_state") or get_body_state(),
         tags=params.tags,
         private=params.private,
         anticipated_at=params.anticipated_at,
     )
     if mem is None and duplicate_of is not None:
-        age = _call_relative_time(duplicate_of.memory.timestamp)
+        age = _relative_time(duplicate_of.memory.timestamp)
         return compose_response(
             f"{_REMEMBER_DUPLICATE_PREFIX}\n"
             f"Existing ({duplicate_of.memory.id}, {age}): "

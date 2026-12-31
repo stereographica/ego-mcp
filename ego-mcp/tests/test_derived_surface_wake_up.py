@@ -113,19 +113,16 @@ def _surface_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
         return {}, {}, {}
 
-    monkeypatch.setattr(core_mod, "_relationship_snapshot_override", fake_relationship)
-    monkeypatch.setattr(core_mod, "_derive_desire_modulation_override", fake_modulation)
-    monkeypatch.setattr(
-        core_mod, "_get_body_state_override", lambda: {"time_phase": "morning"}
-    )
+    monkeypatch.setattr(core_mod, "_relationship_snapshot", fake_relationship)
+    monkeypatch.setattr(core_mod, "_derive_desire_modulation", fake_modulation)
     monkeypatch.setattr(core_mod, "get_workspace_sync", lambda: None)
 
     impulse = MagicMock()
     impulse.register_proust_event.return_value = {}
-    monkeypatch.setattr(runtime, "_impulse_manager_getter", lambda: impulse)
+    monkeypatch.setattr(runtime.current, "impulse", impulse)
     notion_store = MagicMock()
     notion_store.list_all.return_value = []
-    monkeypatch.setattr(runtime, "_notion_store_getter", lambda: notion_store)
+    monkeypatch.setattr(runtime.current, "notions", notion_store)
 
     monkeypatch.setattr(timezone_utils, "now", lambda: NOW)
     reset_tool_metadata()

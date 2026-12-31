@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ego_mcp import timezone_utils
 from ego_mcp._log_privacy import mark_private_text
@@ -60,23 +59,7 @@ _MAX_BACKFILL_PER_RUN = 50
 #: Unlinked co-retrieval pairs offered in one consolidate response (P1 D3).
 CO_RETRIEVAL_PRESENT_MAX = 3
 
-_relative_time_override: Callable[[str, datetime | None], str] | None = None
 _last_tool_context: dict[str, dict[str, object]] = {}
-
-
-def configure_overrides(
-    *,
-    relative_time: Callable[[str, datetime | None], str] | None = None,
-) -> None:
-    """Configure callables used for test-time override injection."""
-    global _relative_time_override
-    _relative_time_override = relative_time
-
-
-def _call_relative_time(timestamp: str, now: datetime | None = None) -> str:
-    if _relative_time_override is not None:
-        return _relative_time_override(timestamp, now)
-    return _relative_time(timestamp, now=now)
 
 
 def _set_tool_context(name: str, context: dict[str, object]) -> None:
@@ -596,7 +579,7 @@ async def _handle_forget(memory: MemoryStore, args: dict[str, Any]) -> str:
 
     await _drop_references(deleted)
 
-    age = _call_relative_time(deleted.timestamp)
+    age = _relative_time(deleted.timestamp)
     snippet = _quote_memory(deleted, 120)
     data = (
         f"Forgot {deleted.id} [{age}]\n"
@@ -837,7 +820,7 @@ def _handle_curate_notions(
         lines = ["Notions:"]
         for notion in notions[:15]:
             person_label = notion.person_id or "-"
-            age = _call_relative_time(notion.created)
+            age = _relative_time(notion.created)
             meta_parts = ", ".join(
                 f"{k}:{v['type']}" for k, v in notion.meta_fields.items()
             )

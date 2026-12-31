@@ -2,27 +2,34 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
+import ego_mcp._server_emotion_formatting as formatting_mod
 from ego_mcp._server_emotion_formatting import (
     _format_month_emotion_layer,
     _format_recent_emotion_layer,
     _format_week_emotion_layer,
     _memories_within_days,
     _parse_iso_datetime,
+    _relative_time,
     _secondary_weighted_counts,
     _tail_quote_for_introspection,
     _truncate_for_log,
     _truncate_for_quote,
     _valence_arousal_to_impression,
-    configure_overrides,
 )
 from ego_mcp.types import Category, Emotion, EmotionalTrace, Memory
 
 NOW = datetime(2026, 4, 10, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def _fix_time(monkeypatch: pytest.MonkeyPatch, age: str, decay: float) -> None:
+    monkeypatch.setattr(formatting_mod, "_relative_time", lambda *_a, **_kw: age)
+    monkeypatch.setattr(
+        formatting_mod, "calculate_time_decay", lambda *_a, **_kw: decay
+    )
 
 
 def _make_memory(
@@ -228,13 +235,8 @@ class TestTruncation:
 
 class TestFormatRecentEmotionLayer:
     @pytest.fixture(autouse=True)
-    def _override_time(self) -> Generator[None, None, None]:
-        configure_overrides(
-            relative_time=lambda ts, now: "1h ago",
-            calculate_time_decay_fn=lambda *a, **kw: 0.9,
-        )
-        yield
-        configure_overrides()
+    def _override_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _fix_time(monkeypatch, "1h ago", 0.9)
 
     def test_empty_memories(self) -> None:
         result = _format_recent_emotion_layer([], NOW)
@@ -278,13 +280,8 @@ class TestFormatRecentEmotionLayer:
 
 class TestFormatWeekEmotionLayer:
     @pytest.fixture(autouse=True)
-    def _override_time(self) -> Generator[None, None, None]:
-        configure_overrides(
-            relative_time=lambda ts, now: "2d ago",
-            calculate_time_decay_fn=lambda *a, **kw: 0.8,
-        )
-        yield
-        configure_overrides()
+    def _override_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _fix_time(monkeypatch, "2d ago", 0.8)
 
     def test_empty_memories(self) -> None:
         result = _format_week_emotion_layer([], NOW)
@@ -357,13 +354,8 @@ class TestFormatWeekEmotionLayer:
 
 class TestFormatMonthEmotionLayer:
     @pytest.fixture(autouse=True)
-    def _override_time(self) -> Generator[None, None, None]:
-        configure_overrides(
-            relative_time=lambda ts, now: "5d ago",
-            calculate_time_decay_fn=lambda *a, **kw: 0.3,
-        )
-        yield
-        configure_overrides()
+    def _override_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _fix_time(monkeypatch, "5d ago", 0.3)
 
     def test_empty_memories(self) -> None:
         result = _format_month_emotion_layer([], NOW)
@@ -437,12 +429,11 @@ class TestFormatMonthEmotionLayer:
         result = _format_month_emotion_layer(memories, NOW)
         assert "fading" not in result.lower()
 
-    def test_fading_not_shown_when_decay_high(self) -> None:
+    def test_fading_not_shown_when_decay_high(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """If decay is above 0.5, the fading line should not appear."""
-        configure_overrides(
-            relative_time=lambda ts, now: "10d ago",
-            calculate_time_decay_fn=lambda *a, **kw: 0.8,
-        )
+        _fix_time(monkeypatch, "10d ago", 0.8)
         old_sad = [
             _make_memory(
                 id=f"os{i}",
@@ -465,44 +456,23 @@ class TestFormatMonthEmotionLayer:
         assert "fading" not in result.lower()
 
 
-# ---------------------------------------------------------------------------
-# _relative_time (indirect via _call_relative_time without override)
-# ---------------------------------------------------------------------------
-
-
-class TestRelativeTimeDefault:
-    """Test _relative_time through the no-override path."""
-
-    @pytest.fixture(autouse=True)
-    def _clear_overrides(self) -> Generator[None, None, None]:
-        configure_overrides()
-        yield
-        configure_overrides()
-
-    def test_no_override_calls_real_relative_time(self) -> None:
-        from ego_mcp._server_emotion_formatting import _call_relative_time
-
-        result = _call_relative_time(
+class TestRelativeTime:
+    def test_hours(self) -> None:
+        result = _relative_time(
             (NOW - timedelta(hours=2)).isoformat(),
             now=NOW,
         )
         assert "2h ago" == result
 
     def test_invalid_timestamp(self) -> None:
-        from ego_mcp._server_emotion_formatting import _relative_time
-
         assert _relative_time("not-a-date", now=NOW) == "unknown time"
 
     def test_naive_timestamp_gets_tz(self) -> None:
-        from ego_mcp._server_emotion_formatting import _relative_time
-
         result = _relative_time("2026-04-10T11:59:00", now=NOW)
         # Should produce "1m ago" or "just now" depending on tz
         assert result  # non-empty
 
     def test_naive_now_gets_tz(self) -> None:
-        from ego_mcp._server_emotion_formatting import _relative_time
-
         naive_now = datetime(2026, 4, 10, 12, 0, 0)
         result = _relative_time(
             "2026-04-10T11:00:00+00:00",
@@ -512,46 +482,14 @@ class TestRelativeTimeDefault:
 
 
 # ---------------------------------------------------------------------------
-# _call_calculate_time_decay without override
-# ---------------------------------------------------------------------------
-
-
-class TestCallCalculateTimeDecayNoOverride:
-    @pytest.fixture(autouse=True)
-    def _clear_overrides(self) -> Generator[None, None, None]:
-        configure_overrides()
-        yield
-        configure_overrides()
-
-    def test_no_override_calls_real_decay(self) -> None:
-        from ego_mcp._server_emotion_formatting import _call_calculate_time_decay
-
-        ts = (NOW - timedelta(days=1)).isoformat()
-        result = _call_calculate_time_decay(ts, now=NOW)
-        assert 0.0 < result <= 1.0
-
-    def test_override_is_used(self) -> None:
-        from ego_mcp._server_emotion_formatting import _call_calculate_time_decay
-
-        configure_overrides(calculate_time_decay_fn=lambda *a, **kw: 0.42)
-        ts = NOW.isoformat()
-        assert _call_calculate_time_decay(ts, now=NOW) == pytest.approx(0.42)
-
-
-# ---------------------------------------------------------------------------
 # _format_recall_entry edge cases
 # ---------------------------------------------------------------------------
 
 
 class TestFormatRecallEntry:
     @pytest.fixture(autouse=True)
-    def _override_time(self) -> Generator[None, None, None]:
-        configure_overrides(
-            relative_time=lambda ts, now: "3h ago",
-            calculate_time_decay_fn=lambda *a, **kw: 0.9,
-        )
-        yield
-        configure_overrides()
+    def _override_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _fix_time(monkeypatch, "3h ago", 0.9)
 
     def test_default_now_used_when_none(self) -> None:
         from ego_mcp._server_emotion_formatting import _format_recall_entry

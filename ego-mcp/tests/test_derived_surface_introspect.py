@@ -101,8 +101,8 @@ def _surface_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
         return {}, {}, {}
 
-    monkeypatch.setattr(core_mod, "_relationship_snapshot_override", fake_relationship)
-    monkeypatch.setattr(core_mod, "_derive_desire_modulation_override", fake_modulation)
+    monkeypatch.setattr(core_mod, "_relationship_snapshot", fake_relationship)
+    monkeypatch.setattr(core_mod, "_derive_desire_modulation", fake_modulation)
     monkeypatch.setattr(timezone_utils, "now", lambda: NOW)
     reset_tool_metadata()
 

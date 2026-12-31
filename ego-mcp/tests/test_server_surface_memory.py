@@ -15,13 +15,10 @@ from ego_mcp._server_param_validation import MissingRequiredParameterError
 from ego_mcp._server_surface_memory import (
     _EMOTION_REQUIRED_GUIDANCE,
     EMOTION_DEFAULTS,
-    _call_get_body_state,
-    _call_relative_time,
     _float_or_default,
     _handle_recall,
     _handle_remember,
     _normalize_tags,
-    configure_overrides,
 )
 from ego_mcp._server_tools import SURFACE_TOOLS
 from ego_mcp.config import EgoConfig
@@ -76,40 +73,6 @@ def test_emotion_required_guidance_lists_every_emotion() -> None:
 
 
 # --- Helpers and override tests ---
-
-
-class TestCallRelativeTime:
-    """Test _call_relative_time override path (line 90)."""
-
-    def test_uses_real_function_when_no_override(self) -> None:
-        configure_overrides(relative_time=None)
-        # Should not crash; real implementation will return a string.
-        result = _call_relative_time("2024-01-01T00:00:00Z")
-        assert isinstance(result, str)
-
-    def test_uses_override_when_set(self) -> None:
-        def fake_rel(ts: str, now: object = None) -> str:
-            return "mocked-time"
-
-        configure_overrides(relative_time=fake_rel)
-        result = _call_relative_time("2024-01-01T00:00:00Z")
-        assert result == "mocked-time"
-        configure_overrides(relative_time=None)
-
-
-class TestCallGetBodyState:
-    """Test _call_get_body_state override path (line 96)."""
-
-    def test_uses_real_function_when_no_override(self) -> None:
-        configure_overrides(get_body_state_fn=None)
-        result = _call_get_body_state()
-        assert isinstance(result, dict)
-
-    def test_uses_override_when_set(self) -> None:
-        configure_overrides(get_body_state_fn=lambda: {"time_phase": "test"})
-        result = _call_get_body_state()
-        assert result["time_phase"] == "test"
-        configure_overrides(get_body_state_fn=None)
 
 
 class TestFloatOrDefault:
@@ -209,21 +172,21 @@ def _mock_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
     mock_notion_store = MagicMock()
     mock_notion_store.list_all.return_value = []
     mock_notion_store.search_by_tags.return_value = []
-    monkeypatch.setattr(runtime, "_notion_store_getter", lambda: mock_notion_store)
+    monkeypatch.setattr(runtime.current, "notions", mock_notion_store)
 
-    monkeypatch.setattr(runtime, "_workspace_sync_getter", lambda: None)
+    monkeypatch.setattr(runtime.current, "workspace_sync", None)
 
     mock_episodes = AsyncMock()
-    monkeypatch.setattr(runtime, "_episodes_getter", lambda: mock_episodes)
+    monkeypatch.setattr(runtime.current, "episodes", mock_episodes)
 
     monkeypatch.setattr(
         mem_mod,
-        "_call_relative_time",
+        "_relative_time",
         lambda ts, now=None: "moments ago",
     )
     monkeypatch.setattr(
         mem_mod,
-        "_call_get_body_state",
+        "get_body_state",
         lambda: {"time_phase": "morning"},
     )
 
@@ -663,7 +626,7 @@ class TestHandleRememberWorkspaceSync:
             latest_monologue_updated=False,
             daily_updated=True,
         )
-        monkeypatch.setattr(runtime, "_workspace_sync_getter", lambda: mock_sync)
+        monkeypatch.setattr(runtime.current, "workspace_sync", mock_sync)
 
         result = await _handle_remember(
             remember_config,
@@ -687,7 +650,7 @@ class TestHandleRememberWorkspaceSync:
             latest_monologue_updated=True,
             daily_updated=True,
         )
-        monkeypatch.setattr(runtime, "_workspace_sync_getter", lambda: mock_sync)
+        monkeypatch.setattr(runtime.current, "workspace_sync", mock_sync)
 
         result = await _handle_remember(
             remember_config,
@@ -709,7 +672,7 @@ class TestHandleRememberWorkspaceSync:
 
         mock_sync = MagicMock()
         mock_sync.sync_memory.side_effect = OSError("disk full")
-        monkeypatch.setattr(runtime, "_workspace_sync_getter", lambda: mock_sync)
+        monkeypatch.setattr(runtime.current, "workspace_sync", mock_sync)
 
         with caplog.at_level(logging.WARNING):
             result = await _handle_remember(
@@ -741,7 +704,7 @@ class TestHandleRememberWorkspaceSync:
         )
 
         mock_sync = MagicMock()
-        monkeypatch.setattr(runtime, "_workspace_sync_getter", lambda: mock_sync)
+        monkeypatch.setattr(runtime.current, "workspace_sync", mock_sync)
 
         await _handle_remember(
             remember_config,
@@ -780,7 +743,7 @@ class TestHandleRememberNotionUpdates:
         mock_notion_store.list_all.return_value = []
         mock_notion_store.search_by_tags.return_value = []
         mock_notion_store.get_by_id.return_value = notion
-        monkeypatch.setattr(runtime, "_notion_store_getter", lambda: mock_notion_store)
+        monkeypatch.setattr(runtime.current, "notions", mock_notion_store)
 
         monkeypatch.setattr(
             mem_mod,
@@ -821,7 +784,7 @@ class TestHandleRememberNotionUpdates:
         mock_notion_store.list_all.return_value = []
         mock_notion_store.search_by_tags.return_value = []
         mock_notion_store.get_by_id.return_value = notion
-        monkeypatch.setattr(runtime, "_notion_store_getter", lambda: mock_notion_store)
+        monkeypatch.setattr(runtime.current, "notions", mock_notion_store)
 
         monkeypatch.setattr(
             mem_mod,
@@ -861,7 +824,7 @@ class TestHandleRememberNotionUpdates:
         mock_notion_store.list_all.return_value = []
         mock_notion_store.search_by_tags.return_value = []
         mock_notion_store.get_by_id.return_value = notion
-        monkeypatch.setattr(runtime, "_notion_store_getter", lambda: mock_notion_store)
+        monkeypatch.setattr(runtime.current, "notions", mock_notion_store)
 
         monkeypatch.setattr(
             mem_mod,
@@ -965,7 +928,7 @@ class TestHandleRememberSharedWith:
         episode.id = "ep-1"
         episode.memory_ids = ["test-mem-1"]
         mock_episodes.create = AsyncMock(return_value=episode)
-        monkeypatch.setattr(runtime, "_episodes_getter", lambda: mock_episodes)
+        monkeypatch.setattr(runtime.current, "episodes", mock_episodes)
 
         mock_rel_store = MagicMock()
         mock_rel_store.resolve_person.return_value = None
@@ -1006,7 +969,7 @@ class TestHandleRememberSharedWith:
         episode.id = "ep-2"
         episode.memory_ids = ["test-mem-1"]
         mock_episodes.create = AsyncMock(return_value=episode)
-        monkeypatch.setattr(runtime, "_episodes_getter", lambda: mock_episodes)
+        monkeypatch.setattr(runtime.current, "episodes", mock_episodes)
 
         mock_rel_store = MagicMock()
         mock_rel_store.resolve_person.return_value = None
@@ -1047,7 +1010,7 @@ class TestHandleRememberSharedWith:
         episode.id = "ep-3"
         episode.memory_ids = ["test-mem-1"]
         mock_episodes.create = AsyncMock(return_value=episode)
-        monkeypatch.setattr(runtime, "_episodes_getter", lambda: mock_episodes)
+        monkeypatch.setattr(runtime.current, "episodes", mock_episodes)
 
         mock_rel_store = MagicMock()
         mock_rel_store.resolve_person.return_value = None
@@ -1085,7 +1048,7 @@ class TestHandleRememberSharedWith:
 
         mock_episodes = AsyncMock()
         mock_episodes.create = AsyncMock(side_effect=RuntimeError("episode fail"))
-        monkeypatch.setattr(runtime, "_episodes_getter", lambda: mock_episodes)
+        monkeypatch.setattr(runtime.current, "episodes", mock_episodes)
 
         with caplog.at_level(logging.WARNING):
             result = await _handle_remember(
@@ -1112,7 +1075,7 @@ class TestHandleRememberSharedWithInteractions:
 
         fixed_now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
         monkeypatch.setattr(timezone_utils, "now", lambda: fixed_now)
-        monkeypatch.setattr(runtime, "_episodes_getter", lambda: _episode_store())
+        monkeypatch.setattr(runtime.current, "episodes", _episode_store())
 
         store = RelationshipStore(
             remember_config.data_dir / "relationships" / "models.json"
@@ -1162,7 +1125,7 @@ class TestHandleRememberSharedWithInteractions:
 
         episodes = AsyncMock()
         episodes.create = AsyncMock(side_effect=RuntimeError("episode failed"))
-        monkeypatch.setattr(runtime, "_episodes_getter", lambda: episodes)
+        monkeypatch.setattr(runtime.current, "episodes", episodes)
         fixed_now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
         monkeypatch.setattr(timezone_utils, "now", lambda: fixed_now)
         saved = Memory(
@@ -1201,7 +1164,7 @@ class TestHandleRememberSharedWithInteractions:
 
         fixed_now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
         monkeypatch.setattr(timezone_utils, "now", lambda: fixed_now)
-        monkeypatch.setattr(runtime, "_episodes_getter", lambda: _episode_store())
+        monkeypatch.setattr(runtime.current, "episodes", _episode_store())
         store = RelationshipStore(
             remember_config.data_dir / "relationships" / "models.json"
         )
@@ -1330,8 +1293,10 @@ class TestRecallPersonTelemetry:
         monkeypatch.setattr(mem_mod, "get_notion_store", lambda: FakeNotionStore())
 
         result = await _handle_recall(
-            remember_config, FakeMemoryStore(), {"context": "test"}
-        )  # type: ignore[arg-type]
+            remember_config,
+            FakeMemoryStore(),  # type: ignore[arg-type]
+            {"context": "test"},
+        )
         assert result is not None
 
         meta = get_tool_metadata()
@@ -1392,8 +1357,10 @@ class TestRecallPersonTelemetry:
         monkeypatch.setattr(mem_mod, "get_notion_store", lambda: FakeNotionStore())
 
         result = await _handle_recall(
-            remember_config, FakeMemoryStore(), {"context": "test"}
-        )  # type: ignore[arg-type]
+            remember_config,
+            FakeMemoryStore(),  # type: ignore[arg-type]
+            {"context": "test"},
+        )
         assert result is not None
 
         meta = get_tool_metadata()
@@ -1460,8 +1427,10 @@ class TestRecallPersonTelemetry:
         monkeypatch.setattr(mem_mod, "get_notion_store", lambda: FakeNotionStore())
 
         result = await _handle_recall(
-            remember_config, FakeMemoryStore(), {"context": "test"}
-        )  # type: ignore[arg-type]
+            remember_config,
+            FakeMemoryStore(),  # type: ignore[arg-type]
+            {"context": "test"},
+        )
         assert result is not None
 
         meta = get_tool_metadata()

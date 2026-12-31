@@ -60,18 +60,13 @@ def _override_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(
         core_mod,
-        "_relationship_snapshot_override",
+        "_relationship_snapshot",
         fake_relationship,
     )
     monkeypatch.setattr(
         core_mod,
-        "_derive_desire_modulation_override",
+        "_derive_desire_modulation",
         fake_modulation,
-    )
-    monkeypatch.setattr(
-        core_mod,
-        "_get_body_state_override",
-        lambda: {"time_phase": "morning"},
     )
 
 
@@ -85,11 +80,11 @@ def _runtime_accessors(monkeypatch: pytest.MonkeyPatch) -> None:
     mock_impulse.consume_event.return_value = {}
     mock_impulse.consume_boosts.return_value = {}
     mock_impulse.register_proust_event.return_value = {}
-    monkeypatch.setattr(runtime, "_impulse_manager_getter", lambda: mock_impulse)
+    monkeypatch.setattr(runtime.current, "impulse", mock_impulse)
 
     mock_notion_store = MagicMock()
     mock_notion_store.list_all.return_value = []
-    monkeypatch.setattr(runtime, "_notion_store_getter", lambda: mock_notion_store)
+    monkeypatch.setattr(runtime.current, "notions", mock_notion_store)
 
     monkeypatch.setattr(core_mod, "get_workspace_sync", lambda: None)
 
