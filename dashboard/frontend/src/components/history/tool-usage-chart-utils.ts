@@ -1,17 +1,17 @@
 type TooltipPayloadItem = {
-  dataKey?: string | number
+  dataKey?: unknown
   type?: string
   value?: unknown
 }
 
 export const shouldShowToolUsageTooltip = (
-  payload: TooltipPayloadItem[] | undefined,
+  payload: readonly TooltipPayloadItem[] | undefined,
   visibleKeys: string[],
 ) =>
   (payload ?? []).some((item) => {
     if (item.type === 'none') return false
 
-    const key = `${item.dataKey ?? ''}`
+    const key = String(item.dataKey ?? '')
     if (key.length > 0 && !visibleKeys.includes(key)) {
       return false
     }

@@ -89,8 +89,7 @@ export const SurfaceTimeline = ({
                 cursor={{ strokeDasharray: '3 3' }}
                 content={({ active, payload }) => {
                   const point = payload?.[0]?.payload as
-                    | SurfaceTimelineChartPoint
-                    | undefined
+                    SurfaceTimelineChartPoint | undefined
 
                   if (!active || !point) {
                     return null

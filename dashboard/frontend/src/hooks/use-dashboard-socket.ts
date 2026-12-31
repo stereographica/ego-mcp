@@ -41,6 +41,7 @@ export const useDashboardSocket = (): DashboardSocketState => {
   const wsRef = useRef<WebSocket | null>(null)
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const connectRef = useRef<() => void>(() => {})
   const disposedRef = useRef(false)
   const epochRef = useRef(0)
   const bumpEpoch = useCallback(() => {
@@ -135,7 +136,10 @@ export const useDashboardSocket = (): DashboardSocketState => {
         setConnected(false)
         if (!disposedRef.current) {
           startPolling()
-          reconnectTimerRef.current = setTimeout(connect, RECONNECT_INTERVAL)
+          reconnectTimerRef.current = setTimeout(
+            () => connectRef.current(),
+            RECONNECT_INTERVAL,
+          )
         }
       }
 
@@ -146,10 +150,17 @@ export const useDashboardSocket = (): DashboardSocketState => {
       wsRef.current = null
       if (!disposedRef.current) {
         startPolling()
-        reconnectTimerRef.current = setTimeout(connect, RECONNECT_INTERVAL)
+        reconnectTimerRef.current = setTimeout(
+          () => connectRef.current(),
+          RECONNECT_INTERVAL,
+        )
       }
     }
   }, [bumpEpoch, startPolling, stopPolling])
+
+  useEffect(() => {
+    connectRef.current = connect
+  }, [connect])
 
   useEffect(() => {
     disposedRef.current = false

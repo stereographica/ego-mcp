@@ -22,14 +22,21 @@ type ChartContextProps = {
   config: ChartConfig
 }
 
-type TooltipPayloadItem = {
-  [key: string]: unknown
+export type TooltipPayloadItem = {
   type?: string
-  dataKey?: string | number
+  dataKey?: unknown
   name?: string | number
   color?: string
   value?: unknown
   payload?: Record<string, unknown>
+}
+
+type LegendPayloadItem = {
+  type?: string
+  dataKey?: unknown
+  value?: unknown
+  color?: string
+  inactive?: boolean
 }
 
 const ChartContext = React.createContext<ChartContextProps | null>(null)
@@ -65,7 +72,7 @@ function ChartContainer({
         data-slot="chart"
         data-chart={chartId}
         className={cn(
-          "[&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line[stroke='#ccc']]:stroke-border/50 [&_.recharts-curve.recharts-tooltip-cursor]:stroke-border [&_.recharts-polar-grid_[stroke='#ccc']]:stroke-border [&_.recharts-radial-bar-background-sector]:fill-muted [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-reference-line_[stroke='#ccc']]:stroke-border flex aspect-video justify-center text-xs [&_.recharts-dot[stroke='#fff']]:stroke-transparent [&_.recharts-layer]:outline-hidden [&_.recharts-sector]:outline-hidden [&_.recharts-sector[stroke='#fff']]:stroke-transparent [&_.recharts-surface]:outline-hidden",
+          "[&_.recharts-cartesian-axis-tick-value]:fill-muted-foreground! [&_.recharts-cartesian-grid_line[stroke='#ccc']]:stroke-border/50 [&_.recharts-curve.recharts-tooltip-cursor]:stroke-border [&_.recharts-polar-grid_[stroke='#ccc']]:stroke-border [&_.recharts-radial-bar-background-sector]:fill-muted [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-reference-line_[stroke='#ccc']]:stroke-border flex aspect-video justify-center text-xs [&_.recharts-dot[stroke='#fff']]:stroke-transparent [&_.recharts-layer]:outline-hidden [&_.recharts-sector]:outline-hidden [&_.recharts-sector[stroke='#fff']]:stroke-transparent [&_.recharts-surface]:outline-hidden",
           className,
         )}
         {...props}
@@ -131,23 +138,33 @@ function ChartTooltipContent({
   showAllSeries = false,
   missingValueLabel = '-',
   visibleKeys,
-}: React.ComponentProps<typeof RechartsPrimitive.Tooltip> &
-  React.ComponentProps<'div'> & {
-    hideLabel?: boolean
-    hideIndicator?: boolean
-    indicator?: 'line' | 'dot' | 'dashed'
-    nameKey?: string
-    labelKey?: string
-    showAllSeries?: boolean
-    missingValueLabel?: string
-    visibleKeys?: string[]
-  }) {
+}: Pick<React.ComponentProps<'div'>, 'className' | 'color'> & {
+  active?: boolean
+  payload?: readonly TooltipPayloadItem[]
+  label?: React.ReactNode
+  labelFormatter?: (
+    label: React.ReactNode,
+    payload: readonly TooltipPayloadItem[],
+  ) => React.ReactNode
+  labelClassName?: string
+  formatter?: (
+    value: unknown,
+    name: unknown,
+    item: TooltipPayloadItem,
+    index: number,
+  ) => React.ReactNode
+  hideLabel?: boolean
+  hideIndicator?: boolean
+  indicator?: 'line' | 'dot' | 'dashed'
+  nameKey?: string
+  labelKey?: string
+  showAllSeries?: boolean
+  missingValueLabel?: string
+  visibleKeys?: string[]
+}) {
   const { config } = useChart()
   const filteredPayload = React.useMemo(
-    () =>
-      ((payload ?? []) as TooltipPayloadItem[]).filter(
-        (item) => item.type !== 'none',
-      ),
+    () => (payload ?? []).filter((item) => item.type !== 'none'),
     [payload],
   )
   const renderPayload = React.useMemo(() => {
@@ -247,13 +264,7 @@ function ChartTooltipContent({
               )}
             >
               {formatter && hasValue && item.name ? (
-                formatter(
-                  item.value as never,
-                  item.name as never,
-                  item as never,
-                  index,
-                  item.payload as never,
-                )
+                formatter(item.value, item.name, item, index)
               ) : (
                 <>
                   {itemConfig?.icon ? (
@@ -325,12 +336,13 @@ function ChartLegendContent({
   verticalAlign = 'bottom',
   nameKey,
   onSeriesToggle,
-}: React.ComponentProps<'div'> &
-  Pick<RechartsPrimitive.LegendProps, 'payload' | 'verticalAlign'> & {
-    hideIcon?: boolean
-    nameKey?: string
-    onSeriesToggle?: (key: string) => void
-  }) {
+}: Pick<React.ComponentProps<'div'>, 'className'> & {
+  payload?: readonly LegendPayloadItem[]
+  verticalAlign?: 'top' | 'middle' | 'bottom'
+  hideIcon?: boolean
+  nameKey?: string
+  onSeriesToggle?: (key: string) => void
+}) {
   const { config } = useChart()
 
   if (!payload?.length) {

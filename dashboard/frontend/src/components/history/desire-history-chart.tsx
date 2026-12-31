@@ -20,6 +20,7 @@ import {
   buildDesireHistoryChartConfig,
   buildDesireHistorySeriesKeys,
 } from '@/desires'
+import { formatTooltipTimestampLabel } from '@/components/relationships/tooltip-utils'
 import { useTimestampFormatter } from '@/hooks/use-timestamp-formatter'
 import type { DesireCatalogItem, HistoryMarker } from '@/types'
 import { resolveDesireSeriesColor } from '@/components/history/desire-history-chart-utils'
@@ -107,7 +108,9 @@ export const DesireHistoryChart = ({
               <ChartTooltip
                 content={
                   <ChartTooltipContent
-                    labelFormatter={formatTs}
+                    labelFormatter={(label) =>
+                      formatTooltipTimestampLabel(label, formatTs)
+                    }
                     showAllSeries
                     missingValueLabel="-"
                     visibleKeys={visibleKeys}
@@ -115,6 +118,7 @@ export const DesireHistoryChart = ({
                 }
               />
               <ChartLegend
+                itemSorter={null}
                 content={<ChartLegendContent onSeriesToggle={toggleSeries} />}
               />
               {desireMarkers.map((marker) => (

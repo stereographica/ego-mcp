@@ -101,15 +101,7 @@ export const MemoryTab = ({ isActive = true }: MemoryTabProps) => {
     baseNetwork.stats.memory_count === 0 && baseNetwork.stats.notion_count > 0
 
   useEffect(() => {
-    setSearchMatchIndex(-1)
-    setSearchFocusNodeId(null)
-  }, [query])
-
-  useEffect(() => {
-    if (!selectedNode || selectedNode.is_notion) {
-      setSelectedDetail(null)
-      return
-    }
+    if (!selectedNode || selectedNode.is_notion) return
 
     let cancelled = false
     const run = async () => {
@@ -166,6 +158,12 @@ export const MemoryTab = ({ isActive = true }: MemoryTabProps) => {
     return [...sources].sort()
   }, [baseNetwork.edges, baseNetwork.nodes, selectedNode])
 
+  const handleQueryChange = (nextQuery: string) => {
+    setQuery(nextQuery)
+    setSearchMatchIndex(-1)
+    setSearchFocusNodeId(null)
+  }
+
   const handleSearchSubmit = () => {
     if (searchMatches.length === 0) return
     const nextIndex = (searchMatchIndex + 1) % searchMatches.length
@@ -202,7 +200,7 @@ export const MemoryTab = ({ isActive = true }: MemoryTabProps) => {
             <CardContent className="space-y-2">
               <MemorySearchBar
                 query={query}
-                onChange={setQuery}
+                onChange={handleQueryChange}
                 onSubmit={handleSearchSubmit}
               />
               <p className="text-muted-foreground text-xs">
@@ -316,7 +314,7 @@ export const MemoryTab = ({ isActive = true }: MemoryTabProps) => {
                   }
                 }}
               />
-            ) : selectedDetail ? (
+            ) : selectedNode && selectedDetail ? (
               <MemoryDetailPanel detail={selectedDetail} />
             ) : (
               <Card className="h-full">

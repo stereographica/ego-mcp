@@ -5,6 +5,7 @@ import {
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
+  type TooltipPayloadItem,
 } from '@/components/ui/chart'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useTimestampFormatter } from '@/hooks/use-timestamp-formatter'
@@ -22,11 +23,11 @@ export const IntensityChart = ({ intensity }: IntensityChartProps) => {
   const { formatTs } = useTimestampFormatter()
   const formatTooltipLabel = (
     label: unknown,
-    payload: Array<{ payload?: { emotion_primary?: string } }> | undefined,
+    payload: readonly TooltipPayloadItem[],
   ) => {
     const labelText =
       typeof label === 'string' ? formatTs(label) : String(label ?? '')
-    const emotion = payload?.[0]?.payload?.emotion_primary
+    const emotion = payload[0]?.payload?.emotion_primary
     if (typeof emotion === 'string' && emotion.length > 0) {
       return `${labelText} — ${emotion}`
     }

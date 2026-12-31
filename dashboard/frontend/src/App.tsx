@@ -28,6 +28,11 @@ const makeRange = (preset: TimeRangePreset): DateRange => {
   return { from: from.toISOString(), to: to.toISOString() }
 }
 
+const makeCustomRange = (from: string, to: string): DateRange => ({
+  from: (from ? new Date(from) : new Date(Date.now() - 3600_000)).toISOString(),
+  to: (to ? new Date(to) : new Date()).toISOString(),
+})
+
 const App = () => {
   const [activeTab, setActiveTab] = useState('now')
   const [preset, setPreset] = useState<TimeRangePreset>('1h')
@@ -39,14 +44,7 @@ const App = () => {
 
   const range = useMemo<DateRange>(() => {
     if (preset !== 'custom') return makeRange(preset)
-    return {
-      from: customFrom
-        ? new Date(customFrom).toISOString()
-        : new Date(Date.now() - 3600_000).toISOString(),
-      to: customTo
-        ? new Date(customTo).toISOString()
-        : new Date().toISOString(),
-    }
+    return makeCustomRange(customFrom, customTo)
   }, [preset, customFrom, customTo])
 
   return (

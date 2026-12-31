@@ -57,11 +57,16 @@ export const useMemoryNetwork = (active = true): UseMemoryNetworkResult => {
   const [network, setNetwork] = useState<MemoryNetworkResponse>(EMPTY_NETWORK)
   const [path, setPath] = useState<MemoryNetworkPath>(EMPTY_PATH)
 
+  const [wasActive, setWasActive] = useState(false)
+  if (active !== wasActive) {
+    setWasActive(active)
+    if (active) setLoading(true)
+  }
+
   useEffect(() => {
     if (!active) return
 
     let disposed = false
-    setLoading(true)
     void fetchMemoryNetwork().then((nextNetwork) => {
       if (disposed) return
       setFullNetwork(nextNetwork)

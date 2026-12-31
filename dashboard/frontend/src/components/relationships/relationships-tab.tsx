@@ -25,7 +25,8 @@ export const RelationshipsTab = ({ range }: RelationshipsTabProps) => {
   const [isLoadingPersons, setIsLoadingPersons] = useState(true)
 
   const [points, setPoints] = useState<SurfaceTimelinePoint[]>([])
-  const [isLoadingPoints, setIsLoadingPoints] = useState(true)
+  const [loadedRange, setLoadedRange] = useState<DateRange | null>(null)
+  const isLoadingPoints = loadedRange !== range
 
   const [selectedPerson, setSelectedPerson] = useState<string | null>(null)
   const [detail, setDetail] = useState<PersonDetail | null>(null)
@@ -33,7 +34,6 @@ export const RelationshipsTab = ({ range }: RelationshipsTabProps) => {
   const detailRequestIdRef = useRef(0)
 
   useEffect(() => {
-    setIsLoadingPersons(true)
     fetchRelationshipsOverview().then((res) => {
       setPersons(res.items)
       setIsLoadingPersons(false)
@@ -41,11 +41,15 @@ export const RelationshipsTab = ({ range }: RelationshipsTabProps) => {
   }, [])
 
   useEffect(() => {
-    setIsLoadingPoints(true)
+    let disposed = false
     fetchSurfaceTimeline(range).then((res) => {
+      if (disposed) return
       setPoints(res.items)
-      setIsLoadingPoints(false)
+      setLoadedRange(range)
     })
+    return () => {
+      disposed = true
+    }
   }, [range])
 
   const handleSelectPerson = useCallback((personId: string) => {
@@ -54,10 +58,7 @@ export const RelationshipsTab = ({ range }: RelationshipsTabProps) => {
   }, [])
 
   useEffect(() => {
-    if (!selectedPerson) {
-      setDetail(null)
-      return
-    }
+    if (!selectedPerson) return
     const requestId = ++detailRequestIdRef.current
     fetchPersonDetail(selectedPerson, range).then((res) => {
       if (requestId === detailRequestIdRef.current) {

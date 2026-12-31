@@ -20,7 +20,10 @@ export const useLogData = (
 ) => {
   const [logs, setLogs] = useState<LogPoint[]>([])
   const rangeRef = useRef(range)
-  rangeRef.current = range
+
+  useEffect(() => {
+    rangeRef.current = range
+  }, [range])
 
   useEffect(() => {
     if (!enabled) return

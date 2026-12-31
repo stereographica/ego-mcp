@@ -9,6 +9,7 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { formatTooltipTimestampLabel } from '@/components/relationships/tooltip-utils'
 import { useTimestampFormatter } from '@/hooks/use-timestamp-formatter'
 import type { SeriesPoint } from '@/types'
 import { useMemo, useState } from 'react'
@@ -80,7 +81,9 @@ export const ValenceArousalChart = ({
             <ChartTooltip
               content={
                 <ChartTooltipContent
-                  labelFormatter={formatTs}
+                  labelFormatter={(label) =>
+                    formatTooltipTimestampLabel(label, formatTs)
+                  }
                   showAllSeries
                   missingValueLabel="-"
                   visibleKeys={visibleKeys}
@@ -88,6 +91,7 @@ export const ValenceArousalChart = ({
               }
             />
             <ChartLegend
+              itemSorter={null}
               content={<ChartLegendContent onSeriesToggle={toggleSeries} />}
             />
             <Line
