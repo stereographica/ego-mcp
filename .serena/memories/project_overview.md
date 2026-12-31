@@ -27,12 +27,12 @@ MCP server providing cognitive scaffolding tools for AI personality continuity.
 - Python >=3.11, pinned locally to 3.14 via `.python-version`
 - Build: Hatchling
 - Environment/deps: `uv`
-- MCP SDK: `mcp>=1.0.0`
+- MCP SDK: `mcp>=2.4.1,<3`
 - Vector/memory: `chromadb`
 - HTTP: `httpx`
 - System info: `psutil`
 - Math: `numpy`
-- Validation: `pydantic >=2.12,<2.13`
+- Validation: `pydantic >=2.14`
 - Testing: `pytest`, `pytest-asyncio`, `respx`
 - Linting: `ruff` (line-length=88, target py311)
 - Type checking: `mypy` strict mode
@@ -79,7 +79,7 @@ Telemetry dashboard for ego-mcp.
 - FastAPI + Uvicorn
 - PostgreSQL (psycopg)
 - Redis
-- Pydantic >=2.11
+- Pydantic >=2.14
 - Testing: pytest
 - Linting: ruff (line-length=100, select E/F/I/UP)
 - Type checking: mypy strict
@@ -100,7 +100,7 @@ Telemetry dashboard for ego-mcp.
 ### Frontend Tech Stack
 
 - React 19, TypeScript ~5.9
-- Vite 7, Vitest
+- Vite 8, Vitest 5
 - Tailwind (via tailwind-merge + clsx)
 - Recharts (charting)
 - Radix UI (tabs)

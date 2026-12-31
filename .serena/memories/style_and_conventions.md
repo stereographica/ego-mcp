@@ -29,14 +29,14 @@
 - ruff: line-length=100, target-version py311, select rules: E, F, I, UP.
 - ruff format enforced (in addition to lint).
 - FastAPI application pattern.
-- `pydantic>=2.11` for models and settings.
+- `pydantic>=2.14` for models and settings.
 - `pytest` with `pythonpath = ["src"]`.
 
 ## dashboard Frontend Specifics
 
 - React 19 + TypeScript ~5.9.
-- Vite 7 for build, Vitest for tests.
-- ESLint 9 + Prettier for code quality.
+- Vite 8 for build, Vitest for tests.
+- ESLint 10 + Prettier for code quality.
 - Tailwind CSS via tailwind-merge + clsx utility pattern.
 - Component library: Radix UI (tabs), Lucide React (icons), Recharts (charts).
 
