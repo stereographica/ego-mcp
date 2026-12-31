@@ -55,7 +55,7 @@ services:
       DASHBOARD_LOG_PATH: ${DASHBOARD_LOG_PATH:-/host-tmp/ego-mcp-*.log}
       DASHBOARD_INGEST_POLL_SECONDS: ${DASHBOARD_INGEST_POLL_SECONDS:-1.0}
     volumes:
-      - ${DASHBOARD_LOG_MOUNT_SOURCE:-/tmp}:${DASHBOARD_LOG_MOUNT_TARGET:-/host-tmp}:ro
+      - ${DASHBOARD_LOG_MOUNT_SOURCE:-../logs}:${DASHBOARD_LOG_MOUNT_TARGET:-/host-tmp}:ro
     depends_on:
       db:
         condition: service_healthy

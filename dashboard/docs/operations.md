@@ -29,6 +29,7 @@
 
 ### Log Rotation
 
+- `ego-mcp` starts a new `ego-mcp-YYYY-MM-DD.log` each day and keeps the latest 30 past files (`EGO_MCP_LOG_BACKUP_COUNT`).
 - The ingestor detects inode changes and truncation, resumes tailing automatically, and keeps checkpoints per file when glob patterns are used.
 - Prefer `rename + reopen` over `copytruncate` for log rotation.
 

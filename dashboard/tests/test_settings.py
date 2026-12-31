@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from pytest import MonkeyPatch
 
 from ego_dashboard.settings import DashboardSettings, load_settings
@@ -26,7 +28,8 @@ def test_load_settings_defaults(monkeypatch: MonkeyPatch) -> None:
     settings = load_settings()
 
     assert "http://localhost:4173" in settings.cors_allowed_origins
-    assert settings.log_path == "/tmp/ego-mcp-*.log"
+    repo_root = Path(__file__).resolve().parents[2]
+    assert settings.log_path == str(repo_root / "logs" / "ego-mcp-*.log")
     assert settings.ingest_poll_seconds == 1.0
 
 

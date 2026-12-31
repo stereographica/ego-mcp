@@ -10,6 +10,8 @@ from typing import Any
 
 import psycopg
 
+from ego_dashboard.settings import DEFAULT_LOG_DIR
+
 DEFAULT_EMOTION_VECTOR = (0.5, 0.0, 0.5)
 EMOTION_DEFAULTS: dict[str, tuple[float, float, float]] = {
     # emotion: (intensity, valence, arousal)
@@ -293,7 +295,7 @@ def run_migration(
 
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Migrate emotion telemetry in dashboard SQL store")
-    parser.add_argument("--log-dir", type=Path, default=Path("/tmp"))
+    parser.add_argument("--log-dir", type=Path, default=DEFAULT_LOG_DIR)
     parser.add_argument("--database-url", type=str, default=None)
     parser.add_argument("--dry-run", action="store_true")
     return parser

@@ -2,6 +2,13 @@
 
 ego-mcp / dashboard のリリース履歴。
 
+## [Unreleased]
+
+### Changed
+- ego-mcp: ログの既定出力先を `/tmp` からリポジトリ直下の `logs/`(gitignore 対象)に変更。チェックアウト外にインストールした場合は `~/.ego-mcp/logs`。`EGO_MCP_LOG_DIR` を指定している場合の出力先は従来どおり
+- ego-mcp: ログを日次でローテートするよう変更 — 日付が変わると新しい `ego-mcp-YYYY-MM-DD.log` へ切り替え(従来は起動時の日付のファイルに書き続けていた)、過去分は最新 30 ファイルを残して削除する。保持数は `EGO_MCP_LOG_BACKUP_COUNT` で変更でき、`0` で無制限
+- dashboard: 既定のログ参照先を同じ `logs/` に変更(compose の `DASHBOARD_LOG_MOUNT_SOURCE` は `../logs`)。既存の `.env` に `DASHBOARD_LOG_MOUNT_SOURCE=/tmp` がある場合は書き換えが必要
+
 ## [1.9.0] - 2026-09-17
 
 ### Added

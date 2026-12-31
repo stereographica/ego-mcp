@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
+
+# ego-mcp writes to <repo>/logs unless EGO_MCP_LOG_DIR is set.
+DEFAULT_LOG_DIR = Path(__file__).resolve().parents[3] / "logs"
 
 
 @dataclass(frozen=True)
@@ -15,7 +19,7 @@ class DashboardSettings:
         "http://127.0.0.1:5173",
     )
     # File path or glob pattern. Default matches ego-mcp's dated JSONL logs.
-    log_path: str = "/tmp/ego-mcp-*.log"
+    log_path: str = str(DEFAULT_LOG_DIR / "ego-mcp-*.log")
     ingest_poll_seconds: float = 1.0
     ego_mcp_data_dir: str | None = None
 
@@ -41,7 +45,7 @@ def _default_log_path() -> str:
     explicit_dir = os.getenv("EGO_MCP_LOG_DIR")
     if explicit_dir:
         return os.path.join(explicit_dir, "ego-mcp-*.log")
-    return "/tmp/ego-mcp-*.log"
+    return str(DEFAULT_LOG_DIR / "ego-mcp-*.log")
 
 
 def _env_origins(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
