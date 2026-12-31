@@ -37,6 +37,9 @@ export const calcNotionNodeRadius = (node: MemoryNetworkNode): number => {
   return clamp(score, 10, 40)
 }
 
+export const nodeRadius = (node: MemoryNetworkNode): number =>
+  node.is_notion ? calcNotionNodeRadius(node) : calcMemoryNodeRadius(node)
+
 const filterNode = (node: MemoryNetworkNode, filters: MemoryGraphFilters) => {
   if (!filters.showMemories && !node.is_notion) return false
   if (!filters.showNotions && node.is_notion) return false

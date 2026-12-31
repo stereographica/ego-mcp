@@ -151,6 +151,7 @@ export const DesireHistoryChart = ({
                 <Line
                   key={item.id}
                   type="monotone"
+                  isAnimationActive={false}
                   dataKey={item.id}
                   stroke={resolveDesireSeriesColor(item.id, chartConfig, index)}
                   dot={false}
@@ -162,6 +163,7 @@ export const DesireHistoryChart = ({
                 <Line
                   key={key}
                   type="monotone"
+                  isAnimationActive={false}
                   dataKey={key}
                   stroke={resolveDesireSeriesColor(key, chartConfig, index)}
                   strokeWidth={2}

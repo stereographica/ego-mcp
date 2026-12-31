@@ -684,14 +684,10 @@ def test_desire_metric_keys_reads_dynamic_keys_from_feel_desires_events(
         lambda *_args, **_kwargs: _FakeConnection(
             rows=[],
             all_rows=[
-                (
-                    {
-                        "curiosity": 0.7,
-                        "You want to feel safe.": 0.4,
-                        "impulse_boost_amount": 0.2,
-                        "tool_output_chars": 387,
-                    },
-                )
+                ("curiosity",),
+                ("You want to feel safe.",),
+                ("impulse_boost_amount",),
+                ("tool_output_chars",),
             ],
         ),
     )
@@ -715,13 +711,9 @@ def test_desire_metric_keys_reads_dynamic_keys_from_attune_events(
             super().__init__(
                 rows=[],
                 all_rows=[
-                    (
-                        {
-                            "curiosity": 0.7,
-                            "You want to feel safe.": 0.4,
-                            "impulse_boost_amount": 0.2,
-                        },
-                    )
+                    ("curiosity",),
+                    ("You want to feel safe.",),
+                    ("impulse_boost_amount",),
                 ],
             )
 
@@ -816,16 +808,12 @@ def test_current_and_desire_keys_follow_catalog_and_hide_removed_legacy_fixed_de
             self._cursor = _FakeCursor(
                 [],
                 all_rows=[
-                    (
-                        {
-                            "social_thirst": 0.4,
-                            "custom_focus": 0.9,
-                            "predictability": 0.6,
-                            "You want to feel safe.": 0.5,
-                            "impulse_boost_amount": 0.2,
-                            "tool_output_chars": 387,
-                        },
-                    )
+                    ("social_thirst",),
+                    ("custom_focus",),
+                    ("predictability",),
+                    ("You want to feel safe.",),
+                    ("impulse_boost_amount",),
+                    ("tool_output_chars",),
                 ],
             )
 
@@ -1178,3 +1166,104 @@ def test_metric_and_string_queries_handle_notion_link_and_curation_keys(
     assert metric_rows == [{"ts": "2026-01-01T12:00:00+00:00", "value": 2.0}]
     assert action_rows == [{"ts": "2026-01-01T12:00:00+00:00", "value": "merge"}]
     assert notion_rows == [{"ts": "2026-01-01T12:01:00+00:00", "value": "notion_1"}]
+
+
+class _QueuedConnection(_FakeConnection):
+    """Return one prepared result set per query and record what was executed."""
+
+    def __init__(
+        self,
+        results: list[list[tuple[Any, ...]]],
+        executed: list[tuple[str, tuple[Any, ...]]],
+    ) -> None:
+        class _Cursor(_FakeCursor):
+            def execute(self, *args: object, **kwargs: object) -> None:
+                del kwargs
+                executed.append((str(args[0]), cast(tuple[Any, ...], args[1])))
+
+            def fetchall(self) -> list[tuple[Any, ...]]:
+                return results.pop(0)
+
+        self._cursor = _Cursor(rows=[])
+
+
+def _queued_store(
+    monkeypatch: pytest.MonkeyPatch, results: list[list[tuple[Any, ...]]]
+) -> tuple[SqlTelemetryStore, list[tuple[str, tuple[Any, ...]]]]:
+    executed: list[tuple[str, tuple[Any, ...]]] = []
+    monkeypatch.setattr(
+        "ego_dashboard.sql_store.Redis.from_url", lambda *_args, **_kwargs: _FakeRedis(None)
+    )
+    monkeypatch.setattr(
+        "ego_dashboard.sql_store.psycopg.connect",
+        lambda *_args, **_kwargs: _QueuedConnection(results, executed),
+    )
+    return SqlTelemetryStore("postgresql://unused", "redis://unused"), executed
+
+
+def test_long_range_widens_the_sql_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    end = start + timedelta(days=90)
+    store, executed = _queued_store(monkeypatch, [[], [(start, "remember", 3)]])
+
+    store.metric_history("intensity", start, end, "5m")
+    usage = store.tool_usage(start, end, "5m")
+
+    assert [params[0] for _, params in executed] == [timedelta(hours=6)] * 2
+    assert len(usage) == 361
+    assert usage[0]["remember"] == 3
+
+
+def test_string_timeline_is_aggregated_only_when_too_long(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    end = start + timedelta(days=7)
+    raw: list[tuple[Any, ...]] = [(start + timedelta(minutes=i), "calm") for i in range(721)]
+    store, executed = _queued_store(monkeypatch, [raw[:720], raw, [(start, "calm")]])
+
+    assert len(store.string_timeline("emotion_primary", start, end)) == 720
+    assert len(executed) == 1
+    assert store.string_timeline("emotion_primary", start, end) == [
+        {"ts": start.isoformat(), "value": "calm"}
+    ]
+    assert "mode()" in executed[-1][0]
+    assert executed[-1][1][0] == timedelta(minutes=15)
+
+
+def test_logs_returns_the_newest_rows_in_time_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    newest_first: list[tuple[Any, ...]] = [
+        (start + timedelta(minutes=minute), "INFO", "ego", f"m{minute}", False, {})
+        for minute in (2, 1)
+    ]
+    store, executed = _queued_store(monkeypatch, [newest_first])
+
+    logs = store.logs(start, start + timedelta(hours=1))
+
+    assert "ORDER BY ts DESC" in executed[0][0]
+    assert [log["message"] for log in logs] == ["m1", "m2"]
+
+
+def test_relationship_histories_are_thinned(monkeypatch: pytest.MonkeyPatch) -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    end = start + timedelta(days=30)
+    times = [start + timedelta(minutes=20 * index) for index in range(2000)]
+    person = {"person_id": "Ann", "resonant_person_ids": '["Ann"]'}
+    store, _ = _queued_store(
+        monkeypatch,
+        [
+            [(ts, {"trust_level": i / 2000}, person) for i, ts in enumerate(times)],
+            [(ts, person) for ts in times],
+            [(ts, person) for ts in times],
+        ],
+    )
+
+    detail = store.relationship_detail("Ann", start, end)
+    trust = cast(list[dict[str, object]], detail["trust_history"])
+    counts = cast(dict[str, int], detail["surface_counts"])
+
+    assert len(trust) == 667
+    assert trust[-1] == {"ts": times[-1].isoformat(), "value": 1999 / 2000}
+    assert counts["resonant"] == 2000
+    assert len(store.surface_timeline(start, end)) == 667

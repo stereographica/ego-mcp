@@ -52,6 +52,7 @@ export const IntensityChart = ({ intensity }: IntensityChartProps) => {
             />
             <Line
               type="monotone"
+              isAnimationActive={false}
               dataKey="value"
               stroke="var(--color-value)"
               dot={false}

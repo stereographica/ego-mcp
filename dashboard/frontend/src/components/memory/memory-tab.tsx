@@ -10,6 +10,7 @@ import {
   applyMemoryGraphFilters,
   nodeMatchesQuery,
 } from '@/components/memory/memory-graph-utils'
+import type { LayoutMode } from '@/components/memory/memory-layout'
 import { MemorySearchBar } from '@/components/memory/memory-search-bar'
 import { NotionDetailPanel } from '@/components/memory/notion-detail-panel'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -19,8 +20,6 @@ import type { MemoryDetail, MemoryNetworkNode } from '@/types'
 type MemoryTabProps = {
   isActive?: boolean
 }
-
-type LayoutMode = 'force' | 'hierarchical' | 'radial'
 
 export const MemoryTab = ({ isActive = true }: MemoryTabProps) => {
   const {
@@ -81,13 +80,15 @@ export const MemoryTab = ({ isActive = true }: MemoryTabProps) => {
 
   const searchMatches = useMemo(
     () =>
-      filteredNetwork.nodes
-        .filter((node) => nodeMatchesQuery(node, query))
-        .sort((left, right) =>
-          (left.label ?? left.content_preview ?? left.id).localeCompare(
-            right.label ?? right.content_preview ?? right.id,
-          ),
-        ),
+      query.trim().length === 0
+        ? []
+        : filteredNetwork.nodes
+            .filter((node) => nodeMatchesQuery(node, query))
+            .sort((left, right) =>
+              (left.label ?? left.content_preview ?? left.id).localeCompare(
+                right.label ?? right.content_preview ?? right.id,
+              ),
+            ),
     [filteredNetwork.nodes, query],
   )
 
@@ -130,33 +131,40 @@ export const MemoryTab = ({ isActive = true }: MemoryTabProps) => {
     void loadSubgraph(focusedNodeId, radialDepth)
   }, [focusedNodeId, layout, loadSubgraph, radialDepth])
 
+  const notionIds = useMemo(
+    () =>
+      new Set(
+        baseNetwork.nodes
+          .filter((node) => node.is_notion)
+          .map((node) => node.id),
+      ),
+    [baseNetwork.nodes],
+  )
+
   const relatedNotionIds = useMemo(() => {
     if (!selectedNode?.is_notion) return []
     const related = new Set<string>()
     for (const edge of baseNetwork.edges) {
       if (edge.link_type !== 'notion_related') continue
-      if (edge.source === selectedNode.id) {
-        const target = baseNetwork.nodes.find((node) => node.id === edge.target)
-        if (target?.is_notion) related.add(target.id)
+      if (edge.source === selectedNode.id && notionIds.has(edge.target)) {
+        related.add(edge.target)
       }
-      if (edge.target === selectedNode.id) {
-        const source = baseNetwork.nodes.find((node) => node.id === edge.source)
-        if (source?.is_notion) related.add(source.id)
+      if (edge.target === selectedNode.id && notionIds.has(edge.source)) {
+        related.add(edge.source)
       }
     }
     return [...related].sort()
-  }, [baseNetwork.edges, baseNetwork.nodes, selectedNode])
+  }, [baseNetwork.edges, notionIds, selectedNode])
 
   const sourceMemoryIds = useMemo(() => {
     if (!selectedNode?.is_notion) return []
     const sources = new Set<string>()
     for (const edge of baseNetwork.edges) {
       if (edge.target !== selectedNode.id) continue
-      const source = baseNetwork.nodes.find((node) => node.id === edge.source)
-      if (source && !source.is_notion) sources.add(source.id)
+      if (!notionIds.has(edge.source)) sources.add(edge.source)
     }
     return [...sources].sort()
-  }, [baseNetwork.edges, baseNetwork.nodes, selectedNode])
+  }, [baseNetwork.edges, notionIds, selectedNode])
 
   const handleQueryChange = (nextQuery: string) => {
     setQuery(nextQuery)
