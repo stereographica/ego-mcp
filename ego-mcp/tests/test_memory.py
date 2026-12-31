@@ -19,25 +19,9 @@ from ego_mcp.memory import (
     count_emotions_weighted,
 )
 from ego_mcp.types import Emotion, EmotionalTrace, Memory, MemorySearchResult
+from tests.fakes import FakeEmbeddingProvider
 
 # --- Fake embedding provider for tests ---
-
-
-class FakeEmbeddingProvider:
-    """Returns deterministic embeddings for testing."""
-
-    async def embed(self, texts: list[str]) -> list[list[float]]:
-        """Generate simple hash-based embeddings."""
-        results = []
-        for text in texts:
-            # Simple deterministic embedding based on text hash
-            h = hash(text) % 10000
-            vec = [(h + i) % 100 / 100.0 for i in range(64)]
-            # Normalize
-            norm = sum(x * x for x in vec) ** 0.5
-            vec = [x / norm for x in vec]
-            results.append(vec)
-        return results
 
 
 @pytest.fixture
@@ -193,7 +177,9 @@ class TestMemorySave:
         assert loaded.last_accessed == ""
 
     @pytest.mark.asyncio
-    async def test_save_preserves_extended_documented_emotions(self, store: MemoryStore) -> None:
+    async def test_save_preserves_extended_documented_emotions(
+        self, store: MemoryStore
+    ) -> None:
         mem = await store.save(
             content="A calmer note that should stay calm",
             emotion="calm",
@@ -259,7 +245,12 @@ class TestMemoryAutoLink:
     @pytest.mark.asyncio
     async def test_auto_link_preserves_private_flag(self, store: MemoryStore) -> None:
         await store.save(content="anchor context for links")
-        mem, _num_links, _linked_results, duplicate_of = await store.save_with_auto_link(
+        (
+            mem,
+            _num_links,
+            _linked_results,
+            duplicate_of,
+        ) = await store.save_with_auto_link(
             content="anchor context for links with private notes",
             private=True,
             dedup_threshold=0.0,
@@ -281,14 +272,24 @@ class TestMemoryAutoLink:
     async def test_save_with_auto_link_blocks_near_duplicate_before_saving(
         self, store: MemoryStore
     ) -> None:
-        first, _num_links, _linked_results, first_duplicate = await store.save_with_auto_link(
+        (
+            first,
+            _num_links,
+            _linked_results,
+            first_duplicate,
+        ) = await store.save_with_auto_link(
             content="duplicate guard exact content",
         )
         assert first is not None
         assert first_duplicate is None
         assert store.collection_count() == 1
 
-        second, num_links, linked_results, duplicate_of = await store.save_with_auto_link(
+        (
+            second,
+            num_links,
+            linked_results,
+            duplicate_of,
+        ) = await store.save_with_auto_link(
             content="duplicate guard exact content",
         )
         assert second is None
@@ -315,7 +316,12 @@ class TestMemoryAutoLink:
 
         monkeypatch.setattr(store, "search", fake_search)
 
-        mem, _num_links, _linked_results, duplicate_of = await store.save_with_auto_link(
+        (
+            mem,
+            _num_links,
+            _linked_results,
+            duplicate_of,
+        ) = await store.save_with_auto_link(
             content="new memory should still save",
             dedup_threshold=0.05,
         )
@@ -340,7 +346,12 @@ class TestMemoryAutoLink:
 
         monkeypatch.setattr(store, "search", fake_search)
 
-        mem, _num_links, _linked_results, duplicate_of = await store.save_with_auto_link(
+        (
+            mem,
+            _num_links,
+            _linked_results,
+            duplicate_of,
+        ) = await store.save_with_auto_link(
             content="first memory should bypass dedup check",
         )
         assert mem is not None
@@ -409,6 +420,7 @@ class TestMemoryFilters:
         assert len(results) >= 1
         assert all(0.0 <= r.memory.emotional_trace.arousal <= 0.4 for r in results)
 
+
 class TestMemoryGetById:
     @pytest.mark.asyncio
     async def test_get_existing(self, store: MemoryStore) -> None:
@@ -438,7 +450,9 @@ class TestMemoryDelete:
         assert await store.get_by_id(mem.id) is None
 
     @pytest.mark.asyncio
-    async def test_delete_removes_reverse_link_from_target(self, store: MemoryStore) -> None:
+    async def test_delete_removes_reverse_link_from_target(
+        self, store: MemoryStore
+    ) -> None:
         source = await store.save(content="source memory")
         target = await store.save(content="target memory")
         created = await store.link_memories(source.id, target.id)

@@ -221,9 +221,7 @@ def _novelty(memories: list[Memory]) -> float | None:
     return _novelty_in_window(memories, [])
 
 
-def _novelty_in_window(
-    window: list[Memory], older: list[Memory]
-) -> float | None:
+def _novelty_in_window(window: list[Memory], older: list[Memory]) -> float | None:
     """Novelty of ``window``'s links inside a graph that also holds ``older``."""
     snapshot = _snapshot(window + older)
     graph = build_memory_graph(snapshot)

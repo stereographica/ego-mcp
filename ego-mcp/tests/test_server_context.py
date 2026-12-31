@@ -11,7 +11,6 @@ import pytest
 
 from ego_mcp import timezone_utils
 from ego_mcp._server_context import (
-    _cosine_similarity,
     _derive_desire_modulation,
     _find_related_forgotten_questions,
     _infer_topics_from_memories,
@@ -74,21 +73,6 @@ def config(tmp_path: Path) -> EgoConfig:
     )
 
 
-class TestCosineSimilarity:
-    def test_empty_vectors(self) -> None:
-        assert _cosine_similarity([], []) == 0.0
-
-    def test_mismatched_lengths(self) -> None:
-        assert _cosine_similarity([1.0], [1.0, 2.0]) == 0.0
-
-    def test_zero_vector(self) -> None:
-        assert _cosine_similarity([0.0, 0.0], [1.0, 0.0]) == 0.0
-
-    def test_identical_vectors(self) -> None:
-        result = _cosine_similarity([1.0, 0.0], [1.0, 0.0])
-        assert abs(result - 1.0) < 0.001
-
-
 class TestFindRelatedForgottenQuestions:
     def test_empty_candidates(self) -> None:
         mem = MagicMock()
@@ -129,9 +113,7 @@ class TestDeriveDesireModulation:
 
     @pytest.mark.asyncio
     async def test_technical_memories_boost_pattern_seeking(self) -> None:
-        mems = [
-            _make_memory(category=Category.TECHNICAL) for _ in range(3)
-        ]
+        mems = [_make_memory(category=Category.TECHNICAL) for _ in range(3)]
         mem = AsyncMock()
         ctx, emo, pred = await _derive_desire_modulation(
             mem, recent_memories=mems, fading_important_questions=[]
@@ -141,9 +123,7 @@ class TestDeriveDesireModulation:
 
     @pytest.mark.asyncio
     async def test_conversation_memories_boost_resonance(self) -> None:
-        mems = [
-            _make_memory(category=Category.CONVERSATION) for _ in range(3)
-        ]
+        mems = [_make_memory(category=Category.CONVERSATION) for _ in range(3)]
         mem = AsyncMock()
         ctx, emo, pred = await _derive_desire_modulation(
             mem, recent_memories=mems, fading_important_questions=[]
@@ -152,9 +132,7 @@ class TestDeriveDesireModulation:
 
     @pytest.mark.asyncio
     async def test_introspection_memories_boost_coherence(self) -> None:
-        mems = [
-            _make_memory(category=Category.INTROSPECTION) for _ in range(2)
-        ]
+        mems = [_make_memory(category=Category.INTROSPECTION) for _ in range(2)]
         mem = AsyncMock()
         ctx, emo, pred = await _derive_desire_modulation(
             mem, recent_memories=mems, fading_important_questions=[]
@@ -209,6 +187,97 @@ class TestDeriveDesireModulation:
             mem, recent_memories=mems, fading_important_questions=fading
         )
         assert ctx.get("cognitive_coherence", 0) > 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("memories", "fading", "expected"),
+        [
+            # Below each threshold nothing is modulated.
+            ([_make_memory(category=Category.TECHNICAL)] * 2, 0, ({}, {}, {})),
+            ([_make_memory(category=Category.CONVERSATION)] * 2, 0, ({}, {}, {})),
+            ([_make_memory(category=Category.INTROSPECTION)], 0, ({}, {}, {})),
+            ([_make_memory(valence=-0.19)], 0, ({}, {}, {})),
+            ([_make_memory(valence=0.19)], 0, ({}, {}, {})),
+            ([_make_memory(primary=Emotion.ANXIOUS)], 0, ({}, {}, {})),
+            # At the threshold.
+            (
+                [_make_memory(category=Category.TECHNICAL)] * 3,
+                0,
+                ({"pattern_seeking": 0.08, "predictability": 0.06}, {}, {}),
+            ),
+            (
+                [_make_memory(category=Category.CONVERSATION)] * 3,
+                0,
+                ({"resonance": 0.06, "social_thirst": -0.04}, {}, {}),
+            ),
+            (
+                [_make_memory(category=Category.INTROSPECTION)] * 2,
+                0,
+                ({"cognitive_coherence": 0.07}, {}, {}),
+            ),
+            (
+                [_make_memory(valence=-0.2)],
+                0,
+                ({}, {"social_thirst": 0.10, "cognitive_coherence": 0.07}, {}),
+            ),
+            (
+                [_make_memory(valence=0.2)],
+                0,
+                ({}, {"curiosity": 0.06, "expression": 0.04}, {}),
+            ),
+            (
+                [_make_memory(primary=Emotion.ANXIOUS)] * 2,
+                0,
+                ({}, {"cognitive_coherence": 0.06, "social_thirst": 0.04}, {}),
+            ),
+            # Anxiety adds to low valence, and both of its parts are capped.
+            (
+                [
+                    _make_memory(
+                        category=Category.DAILY, primary=Emotion.ANXIOUS, valence=-0.6
+                    )
+                ]
+                * 5,
+                0,
+                ({}, {"social_thirst": 0.18, "cognitive_coherence": 0.17}, {}),
+            ),
+            # The strongest surprise counts, not their sum.
+            (
+                [
+                    _make_memory(primary=Emotion.SURPRISED, intensity=0.5),
+                    _make_memory(primary=Emotion.FRUSTRATED, intensity=0.2),
+                ],
+                0,
+                ({}, {}, {"curiosity": 0.13}),
+            ),
+            (
+                [_make_memory(primary=Emotion.EXCITED, intensity=1.0)],
+                0,
+                ({}, {}, {"curiosity": 0.20}),
+            ),
+            # Fading questions, alone and capped on top of introspection.
+            ([], 2, ({"cognitive_coherence": 0.08}, {}, {})),
+            ([], 4, ({"cognitive_coherence": 0.12}, {}, {})),
+            (
+                [_make_memory(category=Category.INTROSPECTION)] * 2,
+                4,
+                ({"cognitive_coherence": 0.19}, {}, {}),
+            ),
+        ],
+    )
+    async def test_strengths_and_thresholds(
+        self,
+        memories: list[Memory],
+        fading: int,
+        expected: tuple[dict[str, float], dict[str, float], dict[str, float]],
+    ) -> None:
+        result = await _derive_desire_modulation(
+            AsyncMock(),
+            recent_memories=memories,
+            fading_important_questions=[{"question": "why?"}] * fading,
+        )
+        for actual, wanted in zip(result, expected, strict=True):
+            assert actual == pytest.approx(wanted)
 
 
 class TestInferTopicsFromMemories:
@@ -367,9 +436,7 @@ class TestSummarizeConversationTendencyFrequencyWords:
     ) -> None:
         now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
         monkeypatch.setattr(timezone_utils, "now", lambda: now)
-        memories = [
-            _make_conversation_at("older chat", now - timedelta(days=8))
-        ]
+        memories = [_make_conversation_at("older chat", now - timedelta(days=8))]
         memories.extend(
             _make_conversation_at(
                 f"recent chat {idx}",

@@ -13,7 +13,10 @@ from typing import Any, cast
 import pytest
 from mcp.types import TextContent
 
+import ego_mcp._server_backend_consolidate as consolidate_mod
 import ego_mcp._server_backend_handlers as backend_handlers_mod
+import ego_mcp._server_context as context_mod
+import ego_mcp._server_runtime as runtime_mod
 import ego_mcp._server_surface_attune as attune_surface_mod
 import ego_mcp._server_surface_core as core_surface_mod
 import ego_mcp._server_surface_memory as memory_surface_mod
@@ -26,7 +29,11 @@ from ego_mcp._server_runtime import (
 from ego_mcp.config import EgoConfig
 from ego_mcp.consolidation import ConsolidationStats, MergeCandidate
 from ego_mcp.desire import DesireEngine
-from ego_mcp.desire_catalog import default_desire_catalog, desire_catalog_settings_path
+from ego_mcp.desire_catalog import (
+    DesireCatalog,
+    default_desire_catalog,
+    desire_catalog_settings_path,
+)
 from ego_mcp.embedding import EgoEmbeddingFunction, EmbeddingProvider
 from ego_mcp.memory import MemoryStore
 from ego_mcp.notion import NotionStore
@@ -39,6 +46,7 @@ from ego_mcp.types import (
     MemorySearchResult,
     Notion,
 )
+from tests.fakes import FakeEmbeddingProvider
 
 
 def _seed_high_desire(desire: DesireEngine, name: str) -> float:
@@ -58,11 +66,13 @@ def bind_minimal_server_state(
     monkeypatch: pytest.MonkeyPatch, desire: DesireEngine
 ) -> Iterator[None]:
     reset_tool_metadata()
-    monkeypatch.setattr(server_mod, "_config", SimpleNamespace(companion_name="Master"))
-    monkeypatch.setattr(server_mod, "_memory", object())
-    monkeypatch.setattr(server_mod, "_desire", desire)
-    monkeypatch.setattr(server_mod, "_episodes", object())
-    monkeypatch.setattr(server_mod, "_consolidation", object())
+    monkeypatch.setattr(
+        runtime_mod.current, "config", SimpleNamespace(companion_name="Master")
+    )
+    monkeypatch.setattr(runtime_mod.current, "memory", object())
+    monkeypatch.setattr(runtime_mod.current, "desire", desire)
+    monkeypatch.setattr(runtime_mod.current, "episodes", object())
+    monkeypatch.setattr(runtime_mod.current, "consolidation", object())
     monkeypatch.setattr(server_mod, "_tool_log_context", lambda: {})
     yield
     reset_tool_metadata()
@@ -143,7 +153,9 @@ class TestImplicitSatisfactionFromServer:
         ) -> str:
             return "considered"
 
-        monkeypatch.setattr(server_mod, "_handle_consider_them", fake_handle_consider_them)
+        monkeypatch.setattr(
+            server_mod, "_handle_consider_them", fake_handle_consider_them
+        )
 
         result = await server_mod.call_tool(
             "consider_them",
@@ -184,8 +196,11 @@ class TestImplicitSatisfactionFromServer:
     async def test_handle_recall_includes_related_notions(
         self,
         monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
     ) -> None:
         class FakeMemoryStore:
+            _last_recall_metadata: dict[str, object] = {}
+
             def collection_count(self) -> int:
                 return 3
 
@@ -258,7 +273,7 @@ class TestImplicitSatisfactionFromServer:
         )
 
         text = await memory_surface_mod._handle_recall(
-            cast(Any, SimpleNamespace()),
+            cast(Any, SimpleNamespace(data_dir=tmp_path)),
             cast(Any, FakeMemoryStore()),
             {"context": "home", "n_results": 1},
         )
@@ -271,8 +286,11 @@ class TestImplicitSatisfactionFromServer:
     async def test_handle_recall_includes_source_memory_related_notions(
         self,
         monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
     ) -> None:
         class FakeMemoryStore:
+            _last_recall_metadata: dict[str, object] = {}
+
             def collection_count(self) -> int:
                 return 1
 
@@ -338,7 +356,7 @@ class TestImplicitSatisfactionFromServer:
         )
 
         text = await memory_surface_mod._handle_recall(
-            cast(Any, SimpleNamespace()),
+            cast(Any, SimpleNamespace(data_dir=tmp_path)),
             cast(Any, FakeMemoryStore()),
             {"context": "shared", "n_results": 1},
         )
@@ -389,7 +407,7 @@ class TestImplicitSatisfactionFromServer:
             cast(Any, FakeMemoryStore()),
             {"person": "Master"},
         )
-        store = server_mod._relationship_store(config)
+        store = context_mod._relationship_store(config)
         rel = store.get("Master")
 
         assert "still new to each other" in first
@@ -434,7 +452,9 @@ class TestImplicitSatisfactionFromServer:
                     )
                 ]
 
-        monkeypatch.setattr(core_surface_mod, "get_notion_store", lambda: FakeNotionStore())
+        monkeypatch.setattr(
+            core_surface_mod, "get_notion_store", lambda: FakeNotionStore()
+        )
 
         text = await core_surface_mod._handle_consider_them(
             config,
@@ -463,7 +483,9 @@ class TestImplicitSatisfactionFromServer:
         payload = default_desire_catalog().model_dump(mode="json")
         del payload["fixed_desires"]["predictability"]
         settings_path.parent.mkdir(parents=True, exist_ok=True)
-        settings_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        settings_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         desire = DesireEngine.from_data_dir(tmp_path)
 
         class FakeMemoryStore:
@@ -519,7 +541,9 @@ class TestImplicitSatisfactionFromServer:
                     )
                 ]
 
-        monkeypatch.setattr(core_surface_mod, "get_notion_store", lambda: FakeNotionStore())
+        monkeypatch.setattr(
+            core_surface_mod, "get_notion_store", lambda: FakeNotionStore()
+        )
 
         text = await core_surface_mod._handle_consider_them(
             config,
@@ -678,7 +702,9 @@ class TestImplicitSatisfactionFromServer:
         def _raising_relationship_store(_config: Any) -> Any:
             raise RuntimeError("boom")
 
-        monkeypatch.setattr(server_mod, "_relationship_store", _raising_relationship_store)
+        monkeypatch.setattr(
+            server_mod, "_relationship_store", _raising_relationship_store
+        )
 
         extra = await server_mod._completion_log_context(
             "consider_them",
@@ -702,20 +728,13 @@ class TestImplicitSatisfactionFromServer:
         desire: DesireEngine,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        class FakeEmbeddingProvider:
-            async def embed(self, texts: list[str]) -> list[list[float]]:
-                vectors: list[list[float]] = []
-                for text in texts:
-                    seed = hash(text) % 1000
-                    vec = [((seed + i) % 100) / 100.0 for i in range(64)]
-                    norm = sum(x * x for x in vec) ** 0.5
-                    vectors.append([x / norm for x in vec])
-                return vectors
 
         monkeypatch.setenv("GEMINI_API_KEY", "test-key")
         monkeypatch.setenv("EGO_MCP_DATA_DIR", str(tmp_path / "ego-data"))
         config = EgoConfig.from_env()
-        embedding = EgoEmbeddingFunction(cast(EmbeddingProvider, FakeEmbeddingProvider()))
+        embedding = EgoEmbeddingFunction(
+            cast(EmbeddingProvider, FakeEmbeddingProvider())
+        )
         memory = MemoryStore(config, embedding)
         memory.connect()
         try:
@@ -788,9 +807,10 @@ class TestImplicitSatisfactionFromServer:
             def ema_levels(self) -> dict[str, float]:
                 return {}
 
-            @property
-            def catalog(self) -> None:
-                return None
+            catalog = default_desire_catalog()
+
+            def require_valid_catalog(self) -> DesireCatalog:
+                return self.catalog
 
             def emergent_directions(self) -> dict[str, str]:
                 return {}
@@ -816,7 +836,9 @@ class TestImplicitSatisfactionFromServer:
             async def list_recent(self, n: int = 30) -> list[Memory]:
                 return []
 
-        monkeypatch.setattr(attune_surface_mod, "get_notion_store", lambda: FakeNotionStore())
+        monkeypatch.setattr(
+            attune_surface_mod, "get_notion_store", lambda: FakeNotionStore()
+        )
         monkeypatch.setattr(
             attune_surface_mod, "get_impulse_manager", lambda: FakeImpulseManager()
         )
@@ -830,12 +852,12 @@ class TestImplicitSatisfactionFromServer:
 
         monkeypatch.setattr(
             attune_surface_mod,
-            "_derive_desire_modulation_override",
+            "_derive_desire_modulation",
             fake_derive_desire_modulation,
         )
         monkeypatch.setattr(
             attune_surface_mod,
-            "_get_body_state_override",
+            "get_body_state",
             lambda: {"time_phase": "morning"},
         )
 
@@ -866,7 +888,9 @@ class TestImplicitSatisfactionFromServer:
         payload = default_desire_catalog().model_dump(mode="json")
         del payload["fixed_desires"]["curiosity"]
         settings_path.parent.mkdir(parents=True, exist_ok=True)
-        settings_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        settings_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         desire = DesireEngine.from_data_dir(tmp_path)
 
         class FakeNotionStore:
@@ -896,7 +920,9 @@ class TestImplicitSatisfactionFromServer:
             async def list_recent(self, n: int = 30) -> list[Memory]:
                 return []
 
-        monkeypatch.setattr(attune_surface_mod, "get_notion_store", lambda: FakeNotionStore())
+        monkeypatch.setattr(
+            attune_surface_mod, "get_notion_store", lambda: FakeNotionStore()
+        )
         monkeypatch.setattr(
             attune_surface_mod,
             "get_impulse_manager",
@@ -904,12 +930,12 @@ class TestImplicitSatisfactionFromServer:
         )
         monkeypatch.setattr(
             attune_surface_mod,
-            "_derive_desire_modulation_override",
+            "_derive_desire_modulation",
             fake_derive_desire_modulation,
         )
         monkeypatch.setattr(
             attune_surface_mod,
-            "_get_body_state_override",
+            "get_body_state",
             lambda: {"time_phase": "morning"},
         )
 
@@ -961,8 +987,8 @@ class TestImplicitSatisfactionFromServer:
             return "recall text"
 
         fake_impulse = FakeImpulseManager()
-        monkeypatch.setattr(server_mod, "_memory", FakeMemoryStore())
-        monkeypatch.setattr(server_mod, "_impulse", fake_impulse)
+        monkeypatch.setattr(runtime_mod.current, "memory", FakeMemoryStore())
+        monkeypatch.setattr(runtime_mod.current, "impulse", fake_impulse)
         monkeypatch.setattr(server_mod, "_handle_recall", fake_handle_recall)
 
         result = await server_mod.call_tool("recall", {"context": "signal"})
@@ -984,17 +1010,21 @@ class TestWakeUpServerHandler:
         tests stay focused on structure and output text."""
         # generate_embers -> no embers
         monkeypatch.setattr(core_surface_mod, "generate_embers", lambda *_a, **_k: [])
+
         # find_proust_memory -> no involuntary recall
         async def _no_proust(*_a: Any, **_k: Any) -> None:
             return None
 
         monkeypatch.setattr(core_surface_mod, "find_proust_memory", _no_proust)
+
         # get_notion_store -> empty (used by _list_notions_safe)
         class _EmptyNotionStore:
             def list_all(self) -> list[Notion]:
                 return []
 
-        monkeypatch.setattr(core_surface_mod, "get_notion_store", lambda: _EmptyNotionStore())
+        monkeypatch.setattr(
+            core_surface_mod, "get_notion_store", lambda: _EmptyNotionStore()
+        )
 
     @pytest.mark.asyncio
     async def test_handle_wake_up_prefers_workspace_monologue(
@@ -1036,9 +1066,11 @@ class TestWakeUpServerHandler:
 
         self._patch_wake_up_deps(monkeypatch)
         monkeypatch.setattr(core_surface_mod, "get_workspace_sync", lambda: FakeSync())
-        monkeypatch.setattr(server_mod, "_relationship_snapshot", fake_relationship_snapshot)
+        monkeypatch.setattr(
+            core_surface_mod, "_relationship_snapshot", fake_relationship_snapshot
+        )
 
-        text = await server_mod._handle_wake_up(
+        text = await core_surface_mod._handle_wake_up(
             cast(Any, SimpleNamespace(companion_name="Master", data_dir=tmp_path)),
             cast(Any, FakeMemoryStore()),
             cast(Any, FakeDesire()),
@@ -1102,9 +1134,11 @@ class TestWakeUpServerHandler:
 
         self._patch_wake_up_deps(monkeypatch)
         monkeypatch.setattr(core_surface_mod, "get_workspace_sync", lambda: FakeSync())
-        monkeypatch.setattr(server_mod, "_relationship_snapshot", fake_relationship_snapshot)
+        monkeypatch.setattr(
+            core_surface_mod, "_relationship_snapshot", fake_relationship_snapshot
+        )
 
-        text = await server_mod._handle_wake_up(
+        text = await core_surface_mod._handle_wake_up(
             cast(Any, SimpleNamespace(companion_name="Master", data_dir=tmp_path)),
             cast(Any, FakeMemoryStore()),
             cast(Any, FakeDesire()),
@@ -1152,9 +1186,11 @@ class TestWakeUpServerHandler:
 
         self._patch_wake_up_deps(monkeypatch)
         monkeypatch.setattr(core_surface_mod, "get_workspace_sync", lambda: FakeSync())
-        monkeypatch.setattr(server_mod, "_relationship_snapshot", fake_relationship_snapshot)
+        monkeypatch.setattr(
+            core_surface_mod, "_relationship_snapshot", fake_relationship_snapshot
+        )
 
-        text = await server_mod._handle_wake_up(
+        text = await core_surface_mod._handle_wake_up(
             cast(Any, SimpleNamespace(companion_name="Master", data_dir=tmp_path)),
             cast(Any, FakeMemoryStore()),
             cast(Any, FakeDesire()),
@@ -1176,6 +1212,8 @@ class TestWakeUpServerHandler:
                 return []
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -1207,10 +1245,14 @@ class TestWakeUpServerHandler:
         ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
             return {}, {}, {}
 
-        monkeypatch.setattr(server_mod, "_relationship_snapshot", fake_relationship_snapshot)
-        monkeypatch.setattr(server_mod, "_derive_desire_modulation", fake_derive_desire_modulation)
+        monkeypatch.setattr(
+            core_surface_mod, "_relationship_snapshot", fake_relationship_snapshot
+        )
+        monkeypatch.setattr(
+            core_surface_mod, "_derive_desire_modulation", fake_derive_desire_modulation
+        )
 
-        text = await server_mod._handle_introspect(
+        text = await core_surface_mod._handle_introspect(
             cast(Any, SimpleNamespace(companion_name="Master", data_dir=tmp_path)),
             cast(Any, FakeMemoryStore()),
             cast(Any, FakeDesire()),
@@ -1231,7 +1273,9 @@ class TestWakeUpServerHandler:
         payload = default_desire_catalog().model_dump(mode="json")
         del payload["fixed_desires"]["predictability"]
         settings_path.parent.mkdir(parents=True, exist_ok=True)
-        settings_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        settings_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         desire = DesireEngine.from_data_dir(tmp_path)
 
         class FakeMemoryStore:
@@ -1250,10 +1294,14 @@ class TestWakeUpServerHandler:
         ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
             return {}, {}, {}
 
-        monkeypatch.setattr(server_mod, "_relationship_snapshot", fake_relationship_snapshot)
-        monkeypatch.setattr(server_mod, "_derive_desire_modulation", fake_derive_desire_modulation)
+        monkeypatch.setattr(
+            core_surface_mod, "_relationship_snapshot", fake_relationship_snapshot
+        )
+        monkeypatch.setattr(
+            core_surface_mod, "_derive_desire_modulation", fake_derive_desire_modulation
+        )
 
-        text = await server_mod._handle_introspect(
+        text = await core_surface_mod._handle_introspect(
             cast(Any, SimpleNamespace(companion_name="Master", data_dir=tmp_path)),
             cast(Any, FakeMemoryStore()),
             desire,
@@ -1273,6 +1321,8 @@ class TestWakeUpServerHandler:
                 return []
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -1320,11 +1370,17 @@ class TestWakeUpServerHandler:
         ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
             return {}, {}, {}
 
-        monkeypatch.setattr(server_mod, "_relationship_snapshot", fake_relationship_snapshot)
-        monkeypatch.setattr(server_mod, "_derive_desire_modulation", fake_derive_desire_modulation)
-        monkeypatch.setattr(core_surface_mod, "get_notion_store", lambda: FakeNotionStore())
+        monkeypatch.setattr(
+            core_surface_mod, "_relationship_snapshot", fake_relationship_snapshot
+        )
+        monkeypatch.setattr(
+            core_surface_mod, "_derive_desire_modulation", fake_derive_desire_modulation
+        )
+        monkeypatch.setattr(
+            core_surface_mod, "get_notion_store", lambda: FakeNotionStore()
+        )
 
-        text = await server_mod._handle_introspect(
+        text = await core_surface_mod._handle_introspect(
             cast(Any, SimpleNamespace(companion_name="Master", data_dir=tmp_path)),
             cast(Any, FakeMemoryStore()),
             cast(Any, FakeDesire()),
@@ -1363,9 +1419,9 @@ class TestForgetToolServerHandlers:
                 return True
 
         fake_sync = FakeSync()
-        monkeypatch.setattr(server_mod, "_workspace_sync", fake_sync)
+        monkeypatch.setattr(runtime_mod.current, "workspace_sync", fake_sync)
 
-        text = await server_mod._handle_forget(
+        text = await backend_handlers_mod._handle_forget(
             cast(Any, FakeMemoryStore()),
             {"memory_id": "mem_forget_1"},
         )
@@ -1403,7 +1459,7 @@ class TestForgetToolServerHandlers:
                 assert memory_id == "mem_shared"
                 return deleted_memory
 
-        text = await server_mod._handle_forget(
+        text = await backend_handlers_mod._handle_forget(
             cast(Any, FakeMemoryStore()),
             {"memory_id": "mem_shared"},
         )
@@ -1438,7 +1494,7 @@ class TestForgetToolServerHandlers:
                 assert memory_id == "mem_recalled"
                 return deleted_memory
 
-        text = await server_mod._handle_forget(
+        text = await backend_handlers_mod._handle_forget(
             cast(Any, FakeMemoryStore()),
             {"memory_id": "mem_recalled"},
         )
@@ -1477,7 +1533,7 @@ class TestForgetToolServerHandlers:
                 assert memory_id == "mem_both"
                 return deleted_memory
 
-        text = await server_mod._handle_forget(
+        text = await backend_handlers_mod._handle_forget(
             cast(Any, FakeMemoryStore()),
             {"memory_id": "mem_both"},
         )
@@ -1502,9 +1558,9 @@ class TestForgetToolServerHandlers:
                 assert memory_id == "mem_missing"
                 return None
 
-        monkeypatch.setattr(server_mod, "_workspace_sync", None)
+        monkeypatch.setattr(runtime_mod.current, "workspace_sync", None)
 
-        text = await server_mod._handle_forget(
+        text = await backend_handlers_mod._handle_forget(
             cast(Any, FakeMemoryStore()),
             {"memory_id": "mem_missing"},
         )
@@ -1542,7 +1598,9 @@ class TestForgetToolServerHandlers:
         assert calls == []
 
     @pytest.mark.asyncio
-    async def test_handle_consolidate_merge_candidates_scaffold_mentions_forget(self) -> None:
+    async def test_handle_consolidate_merge_candidates_scaffold_mentions_forget(
+        self,
+    ) -> None:
         class FakeConsolidation:
             async def run(self, _memory: object) -> ConsolidationStats:
                 return ConsolidationStats(
@@ -1561,7 +1619,7 @@ class TestForgetToolServerHandlers:
                     ),
                 )
 
-        text = await server_mod._handle_consolidate(
+        text = await consolidate_mod._handle_consolidate(
             cast(Any, object()),
             cast(Any, FakeConsolidation()),
         )
@@ -1584,7 +1642,9 @@ class TestForgetToolServerHandlers:
                     )
                 ]
 
-        monkeypatch.setattr(core_surface_mod, "get_notion_store", lambda: FakeNotionStore())
+        monkeypatch.setattr(
+            core_surface_mod, "get_notion_store", lambda: FakeNotionStore()
+        )
 
         text = core_surface_mod._handle_pause()
 
@@ -1606,7 +1666,9 @@ class TestForgetToolServerHandlers:
                     )
                 ]
 
-        monkeypatch.setattr(core_surface_mod, "get_notion_store", lambda: FakeNotionStore())
+        monkeypatch.setattr(
+            core_surface_mod, "get_notion_store", lambda: FakeNotionStore()
+        )
 
         text = core_surface_mod._handle_pause()
 
@@ -1632,12 +1694,14 @@ class TestForgetToolServerHandlers:
         )
         monkeypatch.setattr(
             backend_handlers_mod,
-            "_call_relative_time",
+            "_relative_time",
             lambda _timestamp, now=None: "2d ago",
         )
-        text = server_mod._handle_curate_notions({"action": "list"}, store, None)
+        text = backend_handlers_mod._handle_curate_notions(
+            {"action": "list"}, store, None
+        )
         assert get_tool_metadata()["curate_action"] == "list"
-        deleted = server_mod._handle_curate_notions(
+        deleted = backend_handlers_mod._handle_curate_notions(
             {"action": "delete", "notion_id": "notion_1"},
             store,
             None,
@@ -1673,13 +1737,23 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        merged = server_mod._handle_curate_notions(
-            {"action": "merge", "notion_id": "absorb", "merge_into": "keep", "person": "Master"},
+        merged = backend_handlers_mod._handle_curate_notions(
+            {
+                "action": "merge",
+                "notion_id": "absorb",
+                "merge_into": "keep",
+                "person": "Master",
+            },
             store,
             None,
         )
-        relabeled = server_mod._handle_curate_notions(
-            {"action": "relabel", "notion_id": "keep", "new_label": "Merged pattern", "person": ""},
+        relabeled = backend_handlers_mod._handle_curate_notions(
+            {
+                "action": "relabel",
+                "notion_id": "keep",
+                "new_label": "Merged pattern",
+                "person": "",
+            },
             store,
             None,
         )
@@ -1694,18 +1768,20 @@ class TestForgetToolServerHandlers:
     def test_handle_curate_notions_error_paths(self, tmp_path: Path) -> None:
         store = NotionStore(tmp_path / "notions.json")
 
-        missing_id = server_mod._handle_curate_notions({"action": "delete"}, store, None)
-        missing_merge_into = server_mod._handle_curate_notions(
+        missing_id = backend_handlers_mod._handle_curate_notions(
+            {"action": "delete"}, store, None
+        )
+        missing_merge_into = backend_handlers_mod._handle_curate_notions(
             {"action": "merge", "notion_id": "missing"},
             store,
             None,
         )
-        missing_new_label = server_mod._handle_curate_notions(
+        missing_new_label = backend_handlers_mod._handle_curate_notions(
             {"action": "relabel", "notion_id": "missing"},
             store,
             None,
         )
-        missing_target = server_mod._handle_curate_notions(
+        missing_target = backend_handlers_mod._handle_curate_notions(
             {"action": "delete", "notion_id": "missing"},
             store,
             None,
@@ -1743,7 +1819,7 @@ class TestForgetToolServerHandlers:
             timezone="UTC",
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "add_meta",
                 "notion_id": "n1",
@@ -1779,7 +1855,7 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "add_meta",
                 "notion_id": "n1",
@@ -1820,7 +1896,7 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "add_meta",
                 "notion_id": "n1",
@@ -1841,14 +1917,14 @@ class TestForgetToolServerHandlers:
         workspace_dir = tmp_path / "workspace"
         workspace_dir.mkdir()
         config = EgoConfig(
-                embedding_provider="gemini",
-                embedding_model="gemini-embedding-001",
-                api_key="test-key",
-                data_dir=tmp_path,
-                companion_name="Master",
-                workspace_dir=workspace_dir,
-                timezone="UTC",
-            )
+            embedding_provider="gemini",
+            embedding_model="gemini-embedding-001",
+            api_key="test-key",
+            data_dir=tmp_path,
+            companion_name="Master",
+            workspace_dir=workspace_dir,
+            timezone="UTC",
+        )
 
         store = NotionStore(tmp_path / "notions.json")
         store.save(
@@ -1860,7 +1936,7 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "add_meta",
                 "notion_id": "n1",
@@ -1881,14 +1957,14 @@ class TestForgetToolServerHandlers:
         workspace_dir = tmp_path / "workspace"
         workspace_dir.mkdir()
         config = EgoConfig(
-                embedding_provider="gemini",
-                embedding_model="gemini-embedding-001",
-                api_key="test-key",
-                data_dir=tmp_path,
-                companion_name="Master",
-                workspace_dir=workspace_dir,
-                timezone="UTC",
-            )
+            embedding_provider="gemini",
+            embedding_model="gemini-embedding-001",
+            api_key="test-key",
+            data_dir=tmp_path,
+            companion_name="Master",
+            workspace_dir=workspace_dir,
+            timezone="UTC",
+        )
 
         store = NotionStore(tmp_path / "notions.json")
         store.save(
@@ -1900,7 +1976,7 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "add_meta",
                 "notion_id": "n1",
@@ -1921,14 +1997,14 @@ class TestForgetToolServerHandlers:
         workspace_dir = tmp_path / "workspace"
         workspace_dir.mkdir()
         config = EgoConfig(
-                embedding_provider="gemini",
-                embedding_model="gemini-embedding-001",
-                api_key="test-key",
-                data_dir=tmp_path,
-                companion_name="Master",
-                workspace_dir=workspace_dir,
-                timezone="UTC",
-            )
+            embedding_provider="gemini",
+            embedding_model="gemini-embedding-001",
+            api_key="test-key",
+            data_dir=tmp_path,
+            companion_name="Master",
+            workspace_dir=workspace_dir,
+            timezone="UTC",
+        )
 
         store = NotionStore(tmp_path / "notions.json")
         store.save(
@@ -1940,7 +2016,7 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "add_meta",
                 "notion_id": "n1",
@@ -1971,7 +2047,7 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "update_meta",
                 "notion_id": "n1",
@@ -2004,7 +2080,7 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "update_meta",
                 "notion_id": "n1",
@@ -2035,7 +2111,7 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "remove_meta",
                 "notion_id": "n1",
@@ -2065,7 +2141,7 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "add_meta",
                 "notion_id": "n1",
@@ -2079,7 +2155,7 @@ class TestForgetToolServerHandlers:
 
         assert "must be a non-empty string" in result
 
-        result2 = server_mod._handle_curate_notions(
+        result2 = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "add_meta",
                 "notion_id": "n1",
@@ -2115,7 +2191,7 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "add_meta",
                 "notion_id": "n1",
@@ -2157,7 +2233,7 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "add_meta",
                 "notion_id": "n1",
@@ -2171,7 +2247,7 @@ class TestForgetToolServerHandlers:
 
         assert "must not reference the owning notion" in result
 
-        result2 = server_mod._handle_curate_notions(
+        result2 = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "add_meta",
                 "notion_id": "n1",
@@ -2204,7 +2280,7 @@ class TestForgetToolServerHandlers:
             )
         )
 
-        result = server_mod._handle_curate_notions(
+        result = backend_handlers_mod._handle_curate_notions(
             {
                 "action": "add_meta",
                 "notion_id": "n1",
@@ -2219,7 +2295,9 @@ class TestForgetToolServerHandlers:
         assert "notion(s) not found" in result
 
     @pytest.mark.asyncio
-    async def test_handle_get_episode_filters_deleted_memory_ids_and_adds_note(self) -> None:
+    async def test_handle_get_episode_filters_deleted_memory_ids_and_adds_note(
+        self,
+    ) -> None:
         episode = SimpleNamespace(
             id="ep_1",
             summary="Test episode",
@@ -2247,7 +2325,7 @@ class TestForgetToolServerHandlers:
                     )
                 return None
 
-        text = await server_mod._handle_get_episode(
+        text = await backend_handlers_mod._handle_get_episode(
             cast(Any, FakeEpisodeStore()),
             cast(Any, FakeMemoryStore()),
             {"episode_id": "ep_1"},
@@ -2312,17 +2390,27 @@ class TestIntrospectNetwork:
         from ego_mcp.types import Notion
 
         notion_store = NotionStore(tmp_path / "notions.json")
-        notion_store.save(Notion(
-            id="notion_a", label="Alpha", confidence=0.8,
-            related_notion_ids=["notion_b"],
-        ))
-        notion_store.save(Notion(
-            id="notion_b", label="Beta", confidence=0.7,
-            related_notion_ids=["notion_a"],
-        ))
-        monkeypatch.setattr("ego_mcp._server_surface_core.get_notion_store", lambda: notion_store)
+        notion_store.save(
+            Notion(
+                id="notion_a",
+                label="Alpha",
+                confidence=0.8,
+                related_notion_ids=["notion_b"],
+            )
+        )
+        notion_store.save(
+            Notion(
+                id="notion_b",
+                label="Beta",
+                confidence=0.7,
+                related_notion_ids=["notion_a"],
+            )
+        )
+        monkeypatch.setattr(
+            "ego_mcp._server_surface_core.get_notion_store", lambda: notion_store
+        )
 
-        text = await server_mod._handle_introspect(
+        text = await core_surface_mod._handle_introspect(
             cast(Any, SimpleNamespace(companion_name="Master", data_dir=tmp_path)),
             cast(Any, SimpleNamespace()),
             cast(Any, SimpleNamespace()),
@@ -2340,9 +2428,11 @@ class TestIntrospectNetwork:
         from ego_mcp.notion import NotionStore
 
         notion_store = NotionStore(tmp_path / "notions.json")
-        monkeypatch.setattr("ego_mcp._server_surface_core.get_notion_store", lambda: notion_store)
+        monkeypatch.setattr(
+            "ego_mcp._server_surface_core.get_notion_store", lambda: notion_store
+        )
 
-        text = await server_mod._handle_introspect(
+        text = await core_surface_mod._handle_introspect(
             cast(Any, SimpleNamespace(companion_name="Master", data_dir=tmp_path)),
             cast(Any, SimpleNamespace()),
             cast(Any, SimpleNamespace()),
@@ -2361,6 +2451,8 @@ class TestIntrospectNetwork:
                 return []
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -2377,14 +2469,20 @@ class TestIntrospectNetwork:
             return "snapshot"
 
         async def fake_derive_desire_modulation(
-            _memory: object, *_args: Any, **_kwargs: Any,
+            _memory: object,
+            *_args: Any,
+            **_kwargs: Any,
         ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
             return {}, {}, {}
 
-        monkeypatch.setattr(server_mod, "_relationship_snapshot", fake_relationship_snapshot)
-        monkeypatch.setattr(server_mod, "_derive_desire_modulation", fake_derive_desire_modulation)
+        monkeypatch.setattr(
+            core_surface_mod, "_relationship_snapshot", fake_relationship_snapshot
+        )
+        monkeypatch.setattr(
+            core_surface_mod, "_derive_desire_modulation", fake_derive_desire_modulation
+        )
 
-        text = await server_mod._handle_introspect(
+        text = await core_surface_mod._handle_introspect(
             cast(Any, SimpleNamespace(companion_name="Master", data_dir=tmp_path)),
             cast(Any, FakeMemoryStore()),
             cast(Any, FakeDesire()),

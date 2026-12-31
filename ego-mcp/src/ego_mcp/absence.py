@@ -16,25 +16,18 @@ ABSENCE_LONG_MULT = 4.0
 ABSENCE_SOCIAL_THIRST_BOOST = 0.08
 
 
-def _parse_absence_timestamp(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.strip())
-    except ValueError:
-        return None
-    return timezone_utils.localize(parsed)
-
-
 def interaction_interval_ema(interaction_log: Any) -> float | None:
-    if not isinstance(interaction_log, list) or len(interaction_log) < ABSENCE_MIN_INTERACTIONS:
+    if (
+        not isinstance(interaction_log, list)
+        or len(interaction_log) < ABSENCE_MIN_INTERACTIONS
+    ):
         return None
 
     timestamps: list[datetime] = []
     for item in interaction_log:
         if not isinstance(item, dict):
             continue
-        parsed = _parse_absence_timestamp(item.get("timestamp"))
+        parsed = timezone_utils.parse_iso(item.get("timestamp"))
         if parsed is not None:
             timestamps.append(parsed)
 
@@ -58,7 +51,7 @@ def interaction_interval_ema(interaction_log: Any) -> float | None:
 
 
 def absence_band(rel_raw: dict[str, Any], now: datetime) -> tuple[str, float]:
-    parsed_last = _parse_absence_timestamp(rel_raw.get("last_interaction"))
+    parsed_last = timezone_utils.parse_iso(rel_raw.get("last_interaction"))
     if parsed_last is None:
         return "unknown", 0.0
 

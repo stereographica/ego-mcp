@@ -11,6 +11,12 @@ from typing import Any
 import pytest
 from mcp.types import TextContent
 
+import ego_mcp._server_context as context_mod
+import ego_mcp._server_emotion_formatting as emotion_formatting_mod
+import ego_mcp._server_runtime as runtime_mod
+import ego_mcp._server_surface_attune as attune_mod
+import ego_mcp._server_surface_core as core_surface_mod
+import ego_mcp._server_surface_memory as memory_surface_mod
 import ego_mcp.server as server_mod
 from ego_mcp._server_param_validation import InvalidParameterError
 from ego_mcp.chromadb_compat import load_chromadb
@@ -29,23 +35,9 @@ from ego_mcp.notion import NotionStore, generate_notion_from_cluster
 from ego_mcp.self_model import SelfModelStore
 from ego_mcp.types import Memory, MemorySearchResult, Notion
 from ego_mcp.workspace_sync import WorkspaceMemorySync
+from tests.fakes import FakeEmbeddingProvider
 
 chromadb = load_chromadb()
-
-
-# --- Fake embedding provider ---
-
-
-class FakeEmbeddingProvider:
-    async def embed(self, texts: list[str]) -> list[list[float]]:
-        results = []
-        for text in texts:
-            h = hash(text) % 10000
-            vec = [(h + i) % 100 / 100.0 for i in range(64)]
-            norm = sum(x * x for x in vec) ** 0.5
-            vec = [x / norm for x in vec]
-            results.append(vec)
-        return results
 
 
 @pytest.fixture
@@ -103,16 +95,18 @@ def bind_server_state(
     consolidation: ConsolidationEngine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(server_mod, "_config", config)
-    monkeypatch.setattr(server_mod, "_memory", memory)
-    monkeypatch.setattr(server_mod, "_desire", desire)
-    monkeypatch.setattr(server_mod, "_episodes", episodes)
-    monkeypatch.setattr(server_mod, "_consolidation", consolidation)
-    monkeypatch.setattr(server_mod, "_notions", NotionStore(config.data_dir / "notions.json"))
-    monkeypatch.setattr(server_mod, "_impulse", ImpulseManager())
+    monkeypatch.setattr(runtime_mod.current, "config", config)
+    monkeypatch.setattr(runtime_mod.current, "memory", memory)
+    monkeypatch.setattr(runtime_mod.current, "desire", desire)
+    monkeypatch.setattr(runtime_mod.current, "episodes", episodes)
+    monkeypatch.setattr(runtime_mod.current, "consolidation", consolidation)
     monkeypatch.setattr(
-        server_mod,
-        "_workspace_sync",
+        runtime_mod.current, "notions", NotionStore(config.data_dir / "notions.json")
+    )
+    monkeypatch.setattr(runtime_mod.current, "impulse", ImpulseManager())
+    monkeypatch.setattr(
+        runtime_mod.current,
+        "workspace_sync",
         WorkspaceMemorySync.from_optional_path(config.workspace_dir),
     )
 
@@ -180,7 +174,9 @@ class TestMcpBoundary:
         assert "iso" in str(props["date_to"].get("description", "")).lower()
 
     @pytest.mark.asyncio
-    async def test_surface_and_backend_schema_preserve_parameter_descriptions(self) -> None:
+    async def test_surface_and_backend_schema_preserve_parameter_descriptions(
+        self,
+    ) -> None:
         tools = await server_mod.list_tools()
         consider_tool = next(tool for tool in tools if tool.name == "consider_them")
         forget_tool = next(tool for tool in tools if tool.name == "forget")
@@ -191,9 +187,16 @@ class TestMcpBoundary:
         curate_props = curate_tool.inputSchema["properties"]
 
         assert "person" in str(consider_props["person"].get("description", "")).lower()
-        assert "memory id" in str(forget_props["memory_id"].get("description", "")).lower()
-        assert "target notion id" in str(curate_props["merge_into"].get("description", "")).lower()
-        assert "new label" in str(curate_props["new_label"].get("description", "")).lower()
+        assert (
+            "memory id" in str(forget_props["memory_id"].get("description", "")).lower()
+        )
+        assert (
+            "target notion id"
+            in str(curate_props["merge_into"].get("description", "")).lower()
+        )
+        assert (
+            "new label" in str(curate_props["new_label"].get("description", "")).lower()
+        )
         assert "associate" in str(curate_props["person"].get("description", "")).lower()
 
     @pytest.mark.asyncio
@@ -332,7 +335,7 @@ class TestWakeUp:
         sync.write_latest_monologue(
             "Workspace latest introspection text", "2026-02-20T09:00:00+00:00"
         )
-        monkeypatch.setattr(server_mod, "_workspace_sync", sync)
+        monkeypatch.setattr(runtime_mod.current, "workspace_sync", sync)
 
         result = await _call(
             "wake_up", {}, config, memory, desire, episodes, consolidation
@@ -392,7 +395,7 @@ class TestAttune:
             },
         )
         monkeypatch.setattr(
-            server_mod,
+            attune_mod,
             "get_body_state",
             lambda: {"time_phase": "late_night"},
         )
@@ -410,7 +413,9 @@ class TestDesireModulationQuestionForgetting:
         memory: MemoryStore,
     ) -> None:
         store = SelfModelStore(config.data_dir / "self_model.json")
-        qid = store.add_question("How should I structure heartbeat cadence?", importance=5)
+        qid = store.add_question(
+            "How should I structure heartbeat cadence?", importance=5
+        )
         for item in store._data.get("question_log", []):
             if isinstance(item, dict) and item.get("id") == qid:
                 item["created_at"] = (
@@ -418,9 +423,11 @@ class TestDesireModulationQuestionForgetting:
                 ).isoformat()
         store._save()
 
-        context_boosts, _emotional_modulation, _prediction_error = (
-            await server_mod._derive_desire_modulation(memory)
-        )
+        (
+            context_boosts,
+            _emotional_modulation,
+            _prediction_error,
+        ) = await context_mod._derive_desire_modulation(memory)
         assert context_boosts.get("cognitive_coherence", 0.0) > 0.0
 
 
@@ -487,7 +494,9 @@ class TestIntrospect:
         consolidation: ConsolidationEngine,
     ) -> None:
         self_store = SelfModelStore(config.data_dir / "self_model.json")
-        qid = self_store.add_question("How should I express concern clearly?", importance=5)
+        qid = self_store.add_question(
+            "How should I express concern clearly?", importance=5
+        )
         result = await _call(
             "introspect", {}, config, memory, desire, episodes, consolidation
         )
@@ -519,7 +528,9 @@ class TestIntrospect:
         ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
             return {}, {}, {}
 
-        monkeypatch.setattr(server_mod, "_derive_desire_modulation", fake_modulation)
+        monkeypatch.setattr(
+            core_surface_mod, "_derive_desire_modulation", fake_modulation
+        )
         monkeypatch.setattr(
             desire,
             "compute_levels_with_modulation",
@@ -558,7 +569,9 @@ class TestIntrospect:
         ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
             return {}, {}, {}
 
-        monkeypatch.setattr(server_mod, "_derive_desire_modulation", fake_modulation)
+        monkeypatch.setattr(
+            core_surface_mod, "_derive_desire_modulation", fake_modulation
+        )
         monkeypatch.setattr(
             desire,
             "compute_levels_with_modulation",
@@ -664,12 +677,15 @@ class TestConsiderThem:
             "consider_them", {}, config, memory, desire, episodes, consolidation
         )
 
-        store = server_mod._relationship_store(config)
+        store = context_mod._relationship_store(config)
         rel = store.get("Master")
         assert rel.total_interactions == 0
         assert rel.preferred_topics == []
         assert rel.sensitive_topics == []
-        assert "preferred_topics=technical" in result or "preferred_topics=planning" in result
+        assert (
+            "preferred_topics=technical" in result
+            or "preferred_topics=planning" in result
+        )
 
     @pytest.mark.asyncio
     async def test_includes_baseline_tone_and_preserves_emotional_baseline(
@@ -705,7 +721,7 @@ class TestConsiderThem:
             consolidation,
         )
 
-        store = server_mod._relationship_store(config)
+        store = context_mod._relationship_store(config)
         rel = store.get("Master")
         assert rel.emotional_baseline == {"warm": 1.0}
         assert "baseline_tone=warm" in result
@@ -948,7 +964,7 @@ class TestRemember:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         sync = WorkspaceMemorySync(tmp_path / "workspace")
-        monkeypatch.setattr(server_mod, "_workspace_sync", sync)
+        monkeypatch.setattr(runtime_mod.current, "workspace_sync", sync)
 
         await _call(
             "remember",
@@ -982,7 +998,7 @@ class TestRemember:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         sync = WorkspaceMemorySync(tmp_path / "workspace")
-        monkeypatch.setattr(server_mod, "_workspace_sync", sync)
+        monkeypatch.setattr(runtime_mod.current, "workspace_sync", sync)
 
         result = await _call(
             "remember",
@@ -1008,7 +1024,9 @@ class TestRemember:
         assert saved is not None
         assert saved.is_private is True
 
-        assert not (sync.workspace_dir / "memory" / "inner-monologue-latest.md").exists()
+        assert not (
+            sync.workspace_dir / "memory" / "inner-monologue-latest.md"
+        ).exists()
         assert not (sync.workspace_dir / "MEMORY.md").exists()
 
     @pytest.mark.asyncio
@@ -1023,12 +1041,14 @@ class TestRemember:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         sync = WorkspaceMemorySync(tmp_path / "workspace")
-        monkeypatch.setattr(server_mod, "_workspace_sync", sync)
+        monkeypatch.setattr(runtime_mod.current, "workspace_sync", sync)
 
         anchor_content = "I solved a compiler warning by narrowing the generic type."
         anchor = await memory.save(content=anchor_content, category="technical")
 
-        async def fake_save_with_auto_link(**kwargs: Any) -> tuple[
+        async def fake_save_with_auto_link(
+            **kwargs: Any,
+        ) -> tuple[
             Memory | None,
             int,
             list[MemorySearchResult],
@@ -1121,7 +1141,7 @@ class TestRemember:
         store._save()
 
         monkeypatch.setattr(
-            server_mod,
+            memory_surface_mod,
             "_find_related_forgotten_questions",
             lambda *_args, **_kwargs: [
                 {
@@ -1201,7 +1221,7 @@ class TestRemember:
         assert len(created) == 1
         ep = created[0]
 
-        rel = server_mod._relationship_store(config).get("Master")
+        rel = context_mod._relationship_store(config).get("Master")
         assert rel.shared_episode_ids == [ep.id]
 
     @pytest.mark.asyncio
@@ -1216,7 +1236,9 @@ class TestRemember:
     ) -> None:
         original_save_with_auto_link = memory.save_with_auto_link
 
-        async def save_without_dedup(**kwargs: Any) -> tuple[
+        async def save_without_dedup(
+            **kwargs: Any,
+        ) -> tuple[
             Memory | None,
             int,
             list[MemorySearchResult],
@@ -1320,7 +1342,9 @@ class TestRemember:
     ) -> None:
         original_save_with_auto_link = memory.save_with_auto_link
 
-        async def save_without_dedup(**kwargs: Any) -> tuple[
+        async def save_without_dedup(
+            **kwargs: Any,
+        ) -> tuple[
             Memory | None,
             int,
             list[MemorySearchResult],
@@ -1355,24 +1379,44 @@ class TestRemember:
 class TestRelativeTimeFormatting:
     def test_relative_time_buckets(self) -> None:
         now = datetime(2026, 2, 22, 12, 0, 0, tzinfo=timezone.utc)
-        assert server_mod._relative_time("2026-02-22T11:30:00+00:00", now=now) == "30m ago"
-        assert server_mod._relative_time("2026-02-22T10:00:00+00:00", now=now) == "2h ago"
-        assert server_mod._relative_time("2026-02-20T12:00:00+00:00", now=now) == "2d ago"
-        assert server_mod._relative_time("2026-02-12T12:00:00+00:00", now=now) == "1w ago"
-        assert server_mod._relative_time("2025-11-22T12:00:00+00:00", now=now) == "3mo ago"
-        assert server_mod._relative_time("2025-02-22T12:00:00+00:00", now=now) == "1y ago"
+        assert (
+            emotion_formatting_mod._relative_time("2026-02-22T11:30:00+00:00", now=now)
+            == "30m ago"
+        )
+        assert (
+            emotion_formatting_mod._relative_time("2026-02-22T10:00:00+00:00", now=now)
+            == "2h ago"
+        )
+        assert (
+            emotion_formatting_mod._relative_time("2026-02-20T12:00:00+00:00", now=now)
+            == "2d ago"
+        )
+        assert (
+            emotion_formatting_mod._relative_time("2026-02-12T12:00:00+00:00", now=now)
+            == "1w ago"
+        )
+        assert (
+            emotion_formatting_mod._relative_time("2025-11-22T12:00:00+00:00", now=now)
+            == "3mo ago"
+        )
+        assert (
+            emotion_formatting_mod._relative_time("2025-02-22T12:00:00+00:00", now=now)
+            == "1y ago"
+        )
 
 
 class TestRecallScaffold:
     def test_recall_scaffold_without_filters(self) -> None:
-        text = server_mod._recall_scaffold(3, 50, [])
+        text = emotion_formatting_mod._recall_scaffold(3, 50, [])
         assert "Showing 3 of ~50" in text
         assert "Narrow by:" in text
         assert "Need narrative detail? Use get_episode." in text
         assert "If you found a new relation, use link_memories." in text
 
     def test_recall_scaffold_with_filters_shows_remaining(self) -> None:
-        text = server_mod._recall_scaffold(3, 12, ["emotion_filter", "date_from"])
+        text = emotion_formatting_mod._recall_scaffold(
+            3, 12, ["emotion_filter", "date_from"]
+        )
         assert "Also available:" in text
         assert "emotion_filter" not in text.split("Also available:", 1)[1]
         assert "date_from" not in text.split("Also available:", 1)[1]
@@ -1671,7 +1715,9 @@ class TestRecall:
             episodes,
             consolidation,
         )
-        monkeypatch.setattr(server_mod, "_relative_time", lambda *_args, **_kwargs: "2d ago")
+        monkeypatch.setattr(
+            emotion_formatting_mod, "_relative_time", lambda *_args, **_kwargs: "2d ago"
+        )
         result = await _call(
             "recall",
             {"context": token, "emotion_filter": "moved", "n_results": 3},
@@ -1705,9 +1751,7 @@ class TestToolLoggingPrivacy:
         secret = "zqxsecret"
         content = "\n".join(f"{secret} line {i} {secret}" for i in range(12))
         monkeypatch.setattr("random.random", lambda: 0.0)
-        monkeypatch.setattr(
-            server_mod, "_truncate_for_log", lambda text: (text, False)
-        )
+        monkeypatch.setattr(server_mod, "_truncate_for_log", lambda text: (text, False))
         caplog.set_level(1)
 
         async def call(name: str, **args: Any) -> str:
@@ -1730,11 +1774,14 @@ class TestToolLoggingPrivacy:
         await call("remember", content="public note", emotion="happy")
         soon = (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat()
         await call(
-            "remember", content=f"{secret} plan", emotion="hopeful",
-            private=True, anticipated_at=soon,
+            "remember",
+            content=f"{secret} plan",
+            emotion="hopeful",
+            private=True,
+            anticipated_at=soon,
         )
 
-        notions = server_mod._get_notion_store()
+        notions = runtime_mod.get_notion_store()
         notion = generate_notion_from_cluster([Memory(id=memory_id, content=content)])
         assert secret in notion.label
         notion.confidence = 0.95
@@ -1750,7 +1797,7 @@ class TestToolLoggingPrivacy:
                 related_notion_ids=[notion.id],
             )
         )
-        episode_id = (await server_mod._get_episodes().list_episodes())[0].id
+        episode_id = (await runtime_mod.get_episodes().list_episodes())[0].id
 
         responses = {
             "wake_up": await call("wake_up"),
@@ -1828,7 +1875,10 @@ class TestToolLoggingPrivacy:
             == "[REDACTED_PRIVATE_MEMORY]"
             for record in invocation_records
         )
-        assert all(secret not in str(getattr(record, "tool_args", {})) for record in invocation_records)
+        assert all(
+            secret not in str(getattr(record, "tool_args", {}))
+            for record in invocation_records
+        )
         assert all(
             getattr(record, "tool_args", {}).get("anticipated_at")
             == "[REDACTED_PRIVATE_FIELD]"
@@ -2130,7 +2180,7 @@ class TestUpdateRelationship:
         )
         assert "Updated Master.emotional_baseline" in result
 
-        store = server_mod._relationship_store(config)
+        store = context_mod._relationship_store(config)
         rel = store.get("Master")
         assert rel.emotional_baseline == {"warm": 1.0}
 
@@ -2323,7 +2373,9 @@ class TestUpdateSelf:
             episodes,
             consolidation,
         )
-        entry = SelfModelStore(config.data_dir / "self_model.json").get_question_log()[0]
+        entry = SelfModelStore(config.data_dir / "self_model.json").get_question_log()[
+            0
+        ]
 
         assert result == f"Holding new question {entry['id']} (importance: 3)."
         assert entry["importance"] == 3

@@ -138,13 +138,17 @@ def _show_all(payload: dict[str, Any], *, catalog_error: str | None = None) -> s
         if not desire.get("satisfaction_signals"):
             incomplete.append("signals")
         status = " [incomplete: " + ", ".join(incomplete) + "]" if incomplete else ""
-        lines.append(f"  {desire_id}: maslow={desire.get('maslow_level', '(missing)')}{status}")
+        lines.append(
+            f"  {desire_id}: maslow={desire.get('maslow_level', '(missing)')}{status}"
+        )
     if catalog_error is not None:
         lines.append(f"Validation issues: {catalog_error}")
     return "\n".join(lines)
 
 
-def _check_incomplete(payload: dict[str, Any], *, catalog_error: str | None = None) -> str:
+def _check_incomplete(
+    payload: dict[str, Any], *, catalog_error: str | None = None
+) -> str:
     issues: list[str] = []
     for desire_id, desire in sorted(_fixed_desire_payloads(payload).items()):
         sentence = desire.get("sentence", {})
@@ -213,9 +217,7 @@ def _set_emergent_satisfaction(
         known = ", ".join(sorted(EMERGENT_DESIRE_BY_ID))
         return f"Unknown emergent desire: {emergent_id}. Known: {known}"
     if not 0.5 <= quality <= 1.0:
-        return (
-            f"quality must be within 0.5 <= quality <= 1.0 (got {quality})."
-        )
+        return f"quality must be within 0.5 <= quality <= 1.0 (got {quality})."
 
     cascade = desires[desire_id].setdefault("implicit_emergent_satisfaction", {})
     if not isinstance(cascade, dict):

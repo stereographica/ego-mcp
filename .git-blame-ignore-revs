@@ -1,0 +1,4 @@
+# git blame --ignore-revs-file .git-blame-ignore-revs (GitHub applies it by itself)
+
+# style(ego-mcp): apply ruff format
+bca70d5202f447968a0eba0c6adc2e443237cfb2

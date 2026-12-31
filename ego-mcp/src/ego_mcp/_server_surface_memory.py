@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from ego_mcp import timezone_utils
+from ego_mcp._best_effort import best_effort
 from ego_mcp._memory_queries import find_resurfacing_memories
 from ego_mcp._memory_serialization import join_names
 from ego_mcp._server_context import (
@@ -30,6 +31,7 @@ from ego_mcp._server_param_validation import (
     format_missing_parameter_message,
 )
 from ego_mcp._server_runtime import (
+    current,
     get_episodes,
     get_notion_store,
     get_workspace_sync,
@@ -47,8 +49,10 @@ from ego_mcp.memory import MemoryStore
 from ego_mcp.notion import (
     explore_neighborhood,
     format_neighborhood,
+    linked_notion_ids,
     update_notion_from_memory,
 )
+from ego_mcp.relationship import RelationshipStore
 from ego_mcp.ripening import format_shared_question_line
 from ego_mcp.scaffolds import (
     SCAFFOLD_RECALL_EXPLORE,
@@ -57,7 +61,14 @@ from ego_mcp.scaffolds import (
     compose_response,
 )
 from ego_mcp.self_model import SelfModelStore
-from ego_mcp.types import Category, Emotion, Memory, MemorySearchResult
+from ego_mcp.types import (
+    Category,
+    Emotion,
+    Memory,
+    MemorySearchResult,
+    MetaField,
+    RecalledPerson,
+)
 
 logger = logging.getLogger(__name__)
 _REMEMBER_DUPLICATE_PREFIX = "Not saved — very similar memory already exists."
@@ -94,9 +105,6 @@ EMOTION_DEFAULTS: dict[str, tuple[float, float, float]] = {
     "melancholy": (0.5, -0.4, 0.2),
     "surprised": (0.7, 0.1, 0.9),
 }
-_relative_time_override: Callable[[str, datetime | None], str] | None = None
-_get_body_state_override: Callable[[], dict[str, Any]] | None = None
-_last_tool_context: dict[str, dict[str, object]] = {}
 _ANTICIPATED_AT_PARSE_NOTE = (
     "Note: anticipated_at could not be read as a time — held as a regular memory."
 )
@@ -121,38 +129,6 @@ REREAD_MIN_DISTINCT_MOODS = 2
 REREAD_MAX_MOOD_WORDS = 4
 # Deliberately process-local and single-slot: suppresses only the immediate
 # repeat of the same memory, and is forgotten on restart.
-_last_reread_presented_id: str | None = None
-
-
-def configure_overrides(
-    *,
-    relative_time: Callable[[str, datetime | None], str] | None = None,
-    get_body_state_fn: Callable[[], dict[str, Any]] | None = None,
-) -> None:
-    """Configure callables used for test-time override injection."""
-    global _relative_time_override, _get_body_state_override
-    _relative_time_override = relative_time
-    _get_body_state_override = get_body_state_fn
-
-
-def _call_relative_time(timestamp: str, now: datetime | None = None) -> str:
-    if _relative_time_override is not None:
-        return _relative_time_override(timestamp, now)
-    return _relative_time(timestamp, now=now)
-
-
-def _call_get_body_state() -> dict[str, Any]:
-    if _get_body_state_override is not None:
-        return _get_body_state_override()
-    return get_body_state()
-
-
-def _set_tool_context(name: str, context: dict[str, object]) -> None:
-    _last_tool_context[name] = dict(context)
-
-
-def pop_tool_context(name: str) -> dict[str, object]:
-    return _last_tool_context.pop(name, {})
 
 
 def _float_or_default(value: Any, default: float) -> float:
@@ -220,7 +196,9 @@ class _RememberInput:
 def _names(raw: Any) -> list[str]:
     """Read a string or a list of strings, dropping blanks."""
     candidates = [raw] if isinstance(raw, str) else raw if isinstance(raw, list) else []
-    return [item.strip() for item in candidates if isinstance(item, str) and item.strip()]
+    return [
+        item.strip() for item in candidates if isinstance(item, str) and item.strip()
+    ]
 
 
 def _choice(parameter: str, value: Any, allowed: type[Emotion] | type[Category]) -> str:
@@ -261,7 +239,7 @@ def _parse_remember_args(args: dict[str, Any]) -> _RememberInput:
     intensity, valence, arousal = EMOTION_DEFAULTS.get(emotion, (0.5, 0.0, 0.5))
     try:
         importance = max(1, min(5, int(args.get("importance", 3))))
-    except (TypeError, ValueError, OverflowError):
+    except TypeError, ValueError, OverflowError:
         importance = 3
     anticipated_at, anticipation_note = _normalize_anticipated_at(
         args.get("anticipated_at")
@@ -270,7 +248,8 @@ def _parse_remember_args(args: dict[str, Any]) -> _RememberInput:
         content=args["content"],
         emotion=emotion,
         secondary=[
-            _choice("secondary", item, Emotion) for item in _names(args.get("secondary"))
+            _choice("secondary", item, Emotion)
+            for item in _names(args.get("secondary"))
         ],
         intensity=_unit_value(args, "intensity", intensity, 0.0, 1.0),
         importance=importance,
@@ -331,7 +310,7 @@ def _echo_lines(echoes: list[MemorySearchResult]) -> list[str]:
     """Format up to two memories that resonate with the saved one."""
     openings = ("This echoes something from", "And faintly, something from")
     return [
-        f"{opening} [{_call_relative_time(echo.memory.timestamp)}]: "
+        f"{opening} [{_relative_time(echo.memory.timestamp)}]: "
         f"{_quote_memory(echo.memory, 70)}"
         for opening, echo in zip(openings, echoes)
     ]
@@ -365,9 +344,7 @@ def _record_shared_interactions(
         )
         if band not in ("quiet", "long"):
             continue
-        store.set_reunion_note(
-            person, gap_days=elapsed_days, noted_at=now.isoformat()
-        )
+        store.set_reunion_note(person, gap_days=elapsed_days, noted_at=now.isoformat())
         if not reunion_line:
             reunion_line = (
                 "A shared moment after a while — "
@@ -526,7 +503,6 @@ async def _handle_remember(
     signal_cache: SignalEmbeddingCache | None = None,
 ) -> str:
     """Save a memory with auto-linking."""
-    _set_tool_context("remember", {})
     params = _parse_remember_args(args)
     mem, _num_links, linked_results, duplicate_of = await memory.save_with_auto_link(
         content=params.content,
@@ -537,13 +513,13 @@ async def _handle_remember(
         category=params.category,
         valence=params.valence,
         arousal=params.arousal,
-        body_state=args.get("body_state") or _call_get_body_state(),
+        body_state=args.get("body_state") or get_body_state(),
         tags=params.tags,
         private=params.private,
         anticipated_at=params.anticipated_at,
     )
     if mem is None and duplicate_of is not None:
-        age = _call_relative_time(duplicate_of.memory.timestamp)
+        age = _relative_time(duplicate_of.memory.timestamp)
         return compose_response(
             f"{_REMEMBER_DUPLICATE_PREFIX}\n"
             f"Existing ({duplicate_of.memory.id}, {age}): "
@@ -586,7 +562,7 @@ async def _handle_remember(
                 _satisfy_desires(params, desire_engine, embed_fn, signal_cache)
             )
     with follow_ups.step("collecting telemetry"):
-        _set_tool_context("remember", _remember_log_context(resurfaced, notion_updates))
+        update_tool_metadata(**_remember_log_context(resurfaced, notion_updates))
 
     lines.extend([params.anticipation_note, follow_ups.note()])
     data = "\n".join(
@@ -608,7 +584,7 @@ async def _handle_recall_explore(
     raw_depth = args.get("depth", 2)
     try:
         depth = max(1, min(4, int(raw_depth)))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         depth = 2
 
     neighborhood = await explore_neighborhood(seed, depth, get_notion_store(), memory)
@@ -618,13 +594,6 @@ async def _handle_recall_explore(
             "Check the ID. Use recall (mode=search) to find memories or curate_notions(action=list) to see notions.",
         )
     data = format_neighborhood(neighborhood)
-    _set_tool_context("recall", {
-        "mode": "explore",
-        "seed_id": seed,
-        "seed_type": neighborhood.seed_type,
-        "node_count": len(neighborhood.nodes),
-        "edge_count": len(neighborhood.edges),
-    })
     update_tool_metadata(
         mode="explore",
         seed_id=seed,
@@ -655,8 +624,8 @@ async def _reread_access_mood(memory: MemoryStore) -> str:
     """
     try:
         return str(memory.latest_emotion())
-    except Exception as exc:  # noqa: BLE001 - mood is strictly optional
-        logger.debug("recall could not read the current mood: %s", exc)
+    except Exception:
+        logger.warning("Recall could not read the current mood", exc_info=True)
         return ""
 
 
@@ -666,7 +635,6 @@ def _reread_line(results: list[MemorySearchResult]) -> str | None:
     Records only — the moods are listed, never interpreted, and the memory's
     own text is left exactly as it was written.
     """
-    global _last_reread_presented_id
 
     candidates: list[tuple[int, int, Memory, list[str]]] = []
     for result in results:
@@ -692,12 +660,12 @@ def _reread_line(results: list[MemorySearchResult]) -> str | None:
     # presents nothing has to clear it, otherwise the memory stays suppressed
     # until the process restarts.
     if not candidates:
-        _last_reread_presented_id = None
+        current.last_reread_id = None
         return None
     candidates.sort(key=lambda item: (-item[0], -item[1]))
     distinct, _log_len, mem, moods = candidates[0]
-    if mem.id == _last_reread_presented_id:
-        _last_reread_presented_id = None
+    if mem.id == current.last_reread_id:
+        current.last_reread_id = None
         return None
 
     sequence = _collapse_consecutive(moods)
@@ -706,18 +674,116 @@ def _reread_line(results: list[MemorySearchResult]) -> str | None:
     else:
         phrase = ", then ".join(sequence)
 
-    _last_reread_presented_id = mem.id
+    current.last_reread_id = mem.id
     update_tool_metadata(reread_presented=mem.id, reread_distinct_moods=distinct)
     return f"You've come back to [{mem.id}] before — {phrase}."
+
+
+_RECALL_FILTERS = (
+    "emotion_filter",
+    "category_filter",
+    "date_from",
+    "date_to",
+    "valence_range",
+    "arousal_range",
+)
+
+
+def _requested_count(raw: Any) -> int:
+    try:
+        return max(1, min(int(raw), 10))
+    except TypeError, ValueError:
+        return 3
+
+
+def _meta_field_line(key: str, meta_field: MetaField) -> str:
+    if meta_field["type"] == "text":
+        text = str(meta_field.get("value", ""))
+        return f"  [{key}] {text[:47] + '...' if len(text) > 50 else text}"
+    if meta_field["type"] == "file_path":
+        return f"  [{key}] -> {meta_field.get('path', '')}"
+    notion_ids = linked_notion_ids(meta_field)
+    shown = ", ".join(notion_ids[:3])
+    more = f" (+{len(notion_ids) - 3})" if len(notion_ids) > 3 else ""
+    return f"  [{key}] links: {shown}{more}"
+
+
+def _related_notion_lines(results: list[MemorySearchResult]) -> list[str]:
+    """The notions these memories belong to, with what each one leads to."""
+    notion_store = get_notion_store()
+    related = notion_store.search_related(
+        source_memory_ids=[r.memory.id for r in results if r.memory.id],
+        tags=sorted({tag for r in results for tag in r.memory.tags if tag.strip()}),
+        min_tag_match=1,
+    )
+    if not related:
+        return []
+    lines = ["--- notions ---"]
+    for notion in related[:3]:
+        lines.append(
+            f'"{notion.label}" {notion.emotion_tone.value} '
+            f"confidence: {notion.confidence:.1f}"
+        )
+        lines += [
+            _meta_field_line(key, meta_field)
+            for key, meta_field in notion.meta_fields.items()
+        ]
+        associated = notion_store.get_associated(notion.id, depth=1)[:2]
+        if associated:
+            names = (f'"{n.label}" confidence: {n.confidence:.1f}' for n in associated)
+            lines.append("  → " + ", ".join(names))
+    return lines
+
+
+def _involuntary_persons(
+    memory: MemoryStore, relationships: RelationshipStore
+) -> list[RecalledPerson]:
+    """The people who came along with a dormant memory in the latest recall."""
+    person_ids = memory._last_recall_metadata.get("involuntary_person_ids")
+    if not isinstance(person_ids, list):
+        return []
+    return [
+        RecalledPerson(
+            person_id=person_id,
+            name=name,
+            surface_type="involuntary",
+            trigger_memory_id=None,
+        )
+        for person_id in person_ids
+        if (name := relationships.get(person_id).name)
+    ]
+
+
+def _resonant_persons_line(persons: list[RecalledPerson]) -> str:
+    names = [person.name for person in persons]
+    if len(names) == 1:
+        return f"\nSo, {names[0]} is at the back of my mind too."
+    return f"\nSo, {', '.join(names[:-1])} and {names[-1]} came to mind."
+
+
+def _log_co_retrieval(config: EgoConfig, results: list[MemorySearchResult]) -> None:
+    """Record what came back together (P1 D1).
+
+    Proust hits are involuntary company, not co-retrieval; explicit filters
+    still count, because those memories were returned together.
+    """
+    with best_effort("the co-retrieval log"):
+        append_co_retrieval(
+            config.data_dir,
+            [r.memory.id for r in results if not r.is_proust and r.memory.id],
+            now=timezone_utils.now(),
+        )
+
+
+def _person_ids_json(persons: list[RecalledPerson]) -> str:
+    return json.dumps([person.person_id for person in persons])
 
 
 async def _handle_recall(
     config: EgoConfig, memory: MemoryStore, args: dict[str, Any]
 ) -> str:
     """Recall memories by context."""
-    _set_tool_context("recall", {})
-    mode = args.get("mode", "search")
-    if mode == "explore":
+    if args.get("mode", "search") == "explore":
         return await _handle_recall_explore(config, memory, args)
     context = args.get("context")
     if not context:
@@ -725,209 +791,58 @@ async def _handle_recall(
             "context is required for recall (mode=search).",
             "Provide a search context, or use mode=explore with a seed.",
         )
-    raw_n_results = args.get("n_results", 3)
-    try:
-        n_results = min(int(raw_n_results), 10)
-    except (TypeError, ValueError):
-        n_results = 3
-    n_results = max(1, n_results)
-    emotion_filter = args.get("emotion_filter")
-    category_filter = args.get("category_filter")
-    date_from = args.get("date_from")
-    date_to = args.get("date_to")
-    valence_range = args.get("valence_range")
-    arousal_range = args.get("arousal_range")
-    filters_used = [
-        name
-        for name, value in (
-            ("emotion_filter", emotion_filter),
-            ("category_filter", category_filter),
-            ("date_from", date_from),
-            ("date_to", date_to),
-            ("valence_range", valence_range),
-            ("arousal_range", arousal_range),
-        )
-        if value
-    ]
-
-    relationship_store: Any = None
-    try:
-        relationship_store = _relationship_store(config)
-    except (AttributeError, KeyError):
-        pass
-    access_mood = await _reread_access_mood(memory)
+    filters = {name: args[name] for name in _RECALL_FILTERS if args.get(name)}
+    relationships = _relationship_store(config)
     results = await memory.recall(
         context,
-        n_results=n_results,
-        emotion_filter=emotion_filter,
-        category_filter=category_filter,
-        date_from=date_from,
-        date_to=date_to,
-        valence_range=valence_range,
-        arousal_range=arousal_range,
-        relationship_store=relationship_store,
-        access_mood=access_mood,
+        n_results=_requested_count(args.get("n_results", 3)),
+        relationship_store=relationships,
+        access_mood=await _reread_access_mood(memory),
+        **filters,
     )
-
-    # P1 D1: record what came back together. Proust hits are involuntary company,
-    # not co-retrieval; explicit filters still count — they were returned together.
-    try:
-        append_co_retrieval(
-            config.data_dir,
-            [
-                result.memory.id
-                for result in results
-                if not result.is_proust and result.memory.id
-            ],
-            now=timezone_utils.now(),
-        )
-    except Exception:
-        pass
+    _log_co_retrieval(config, results)
 
     # D7: decided for every recall, including the empty one — the suppression
     # marker has to be refreshed even when there is nothing to present.
     reread_line = _reread_line(results)
 
     total_count = memory.collection_count()
-    if not results:
-        data = "No related memories found."
-    else:
-        lines = [f"{len(results)} of ~{total_count} memories (showing top matches):"]
+    if results:
         now = timezone_utils.now()
+        resonant = _collect_resonant_persons(
+            [result for result in results if not result.is_proust], relationships
+        )
+        # A precise question gets nobody involuntary, as with Proust hits.
+        precise = filters.keys() - {"valence_range", "arousal_range"}
+        involuntary = [] if precise else _involuntary_persons(memory, relationships)
+        lines = [f"{len(results)} of ~{total_count} memories (showing top matches):"]
         for i, result in enumerate(results, 1):
             lines.extend(_format_recall_entry(i, result, now=now).splitlines())
-
-        notion_tags = sorted(
-            {
-                tag
-                for result in results
-                for tag in result.memory.tags
-                if isinstance(tag, str) and tag.strip()
-            }
-        )
-        recalled_memory_ids = [result.memory.id for result in results if result.memory.id]
-        notion_store = get_notion_store()
-        related_notions = notion_store.search_related(
-            source_memory_ids=recalled_memory_ids,
-            tags=notion_tags,
-            min_tag_match=1,
-        )
-        if related_notions:
-            lines.append("--- notions ---")
-            for notion in related_notions[:3]:
-                associated = notion_store.get_associated(notion.id, depth=1)
-                lines.append(
-                    f'"{notion.label}" {notion.emotion_tone.value} '
-                    f"confidence: {notion.confidence:.1f}"
-                )
-                for mkey, mfield in notion.meta_fields.items():
-                    if not isinstance(mfield, dict):
-                        continue
-                    mtype = mfield.get("type", "")
-                    if mtype == "text":
-                        mval = mfield.get("value", "")
-                        if isinstance(mval, str) and len(mval) > 50:
-                            mval = mval[:47] + "..."
-                        lines.append(f"  [{mkey}] {mval}")
-                    elif mtype == "file_path":
-                        lines.append(f"  [{mkey}] -> {mfield.get('path', '')}")
-                    elif mtype == "notion_ids":
-                        mids = mfield.get("notion_ids", [])
-                        if isinstance(mids, list):
-                            display_ids = mids[:3]
-                            ids_str = ", ".join(str(x) for x in display_ids)
-                            if len(mids) > 3:
-                                ids_str += f" (+{len(mids) - 3})"
-                            lines.append(f"  [{mkey}] links: {ids_str}")
-                if associated:
-                    lines.append(
-                        "  → "
-                        + ", ".join(
-                            f'"{item.label}" confidence: {item.confidence:.1f}'
-                            for item in associated[:2]
-                        )
-                    )
-        # D7: after the notions block, before the people — one line if some
-        # memory here has been returned to in more than one mood.
+        lines += _related_notion_lines(results)
+        # Records first, people last, as prose rather than a list of contacts.
         if reread_line:
             lines.append(f"\n{reread_line}")
-        # Collect resonant persons from base results (exclude Proust hits)
-        resonant_persons: list[Any] = []
-        involuntary_persons: list[Any] = []
-        try:
-            non_proust_results = [r for r in results if not r.is_proust]
-            resonant_persons = _collect_resonant_persons(non_proust_results, relationship_store)
-        except (AttributeError, KeyError, TypeError):
-            pass
-        # Collect involuntary persons from dormancy gate
-        # Suppress when explicit filter is used (consistent with Proust suppression)
-        _explicit_filter_used = bool(
-            emotion_filter or category_filter or date_from or date_to
+        if resonant:
+            lines.append(_resonant_persons_line(resonant))
+        lines += [f"\n{person.name} surfaced on their own." for person in involuntary]
+        update_tool_metadata(
+            surfaced_person_ids=_person_ids_json(resonant + involuntary),
+            resonant_person_ids=_person_ids_json(resonant),
+            involuntary_person_ids=_person_ids_json(involuntary),
         )
-        if not _explicit_filter_used:
-            try:
-                _meta = memory._last_recall_metadata
-                _raw_pids = _meta.get("involuntary_person_ids", []) if isinstance(_meta, dict) else []
-                involuntary_pids: list[str] = _raw_pids if isinstance(_raw_pids, list) else []
-                for pid in involuntary_pids:
-                    rel = relationship_store.get(pid)
-                    if rel and rel.name:
-                        involuntary_persons.append(
-                            type("InvoluntaryPerson", (), {
-                                "person_id": pid,
-                                "name": rel.name,
-                                "surface_type": "involuntary",
-                            })()
-                        )
-            except (AttributeError, KeyError, TypeError):
-                pass
-        # Append as natural first-person prose, not CRM-style bullet lists
-        if resonant_persons:
-            names = [rp.name for rp in resonant_persons]
-            if len(names) == 1:
-                lines.append(f"\nSo, {names[0]} is at the back of my mind too.")
-            elif len(names) == 2:
-                lines.append(f"\nSo, {names[0]} and {names[1]} came to mind.")
-            else:
-                last = names[-1]
-                others = ", ".join(names[:-1])
-                lines.append(f"\nSo, {others} and {last} came to mind.")
-        if involuntary_persons:
-            for ip in involuntary_persons:
-                lines.append(f"\n{ip.name} surfaced on their own.")
+        related_person_count = len(resonant) + len(involuntary)
+    else:
+        lines = ["No related memories found."]
+        related_person_count = 0
 
-        data = "\n".join(lines)
-
-    scaffold = _recall_scaffold(len(results), total_count, filters_used)
-    proust_result = next((result for result in results if result.is_proust), None)
-    related_person_count = len(resonant_persons) + len(involuntary_persons) if "resonant_persons" in dir() else 0
-    _set_tool_context(
-        "recall",
-        {
-            "fuzzy_recall_count": sum(1 for result in results if result.decay < 0.5),
-            "related_person_count": related_person_count,
-            "surfaced_person_ids": json.dumps([p.person_id for p in resonant_persons + involuntary_persons]) if "resonant_persons" in dir() else None,
-            "resonant_person_ids": json.dumps([p.person_id for p in resonant_persons]) if "resonant_persons" in dir() else None,
-            "involuntary_person_ids": json.dumps([p.person_id for p in involuntary_persons]) if "resonant_persons" in dir() else None,
-            "proust_triggered": proust_result is not None,
-            **(
-                {
-                    "proust_memory_id": proust_result.memory.id,
-                    "proust_memory_decay": proust_result.decay,
-                }
-                if proust_result is not None
-                else {}
-            ),
-        },
-    )
+    proust = next((result for result in results if result.is_proust), None)
     update_tool_metadata(
         fuzzy_recall_count=sum(1 for result in results if result.decay < 0.5),
         related_person_count=related_person_count,
-        surfaced_person_ids=json.dumps([p.person_id for p in resonant_persons + involuntary_persons]) if "resonant_persons" in dir() else None,
-        resonant_person_ids=json.dumps([p.person_id for p in resonant_persons]) if "resonant_persons" in dir() else None,
-        involuntary_person_ids=json.dumps([p.person_id for p in involuntary_persons]) if "resonant_persons" in dir() else None,
-        proust_triggered=proust_result is not None,
-        proust_memory_id=(proust_result.memory.id if proust_result is not None else None),
-        proust_memory_decay=(proust_result.decay if proust_result is not None else None),
+        proust_triggered=proust is not None,
+        proust_memory_id=proust.memory.id if proust is not None else None,
+        proust_memory_decay=proust.decay if proust is not None else None,
     )
-    return compose_response(data, scaffold)
+    return compose_response(
+        "\n".join(lines), _recall_scaffold(len(results), total_count, list(filters))
+    )

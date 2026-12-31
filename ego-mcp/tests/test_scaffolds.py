@@ -9,7 +9,6 @@ import pytest
 from ego_mcp.scaffolds import (
     SCAFFOLD_ATTUNE,
     SCAFFOLD_CONSIDER_THEM,
-    SCAFFOLD_CONSOLIDATE,
     SCAFFOLD_CURATE_NOTIONS,
     SCAFFOLD_INTROSPECT,
     SCAFFOLD_PAUSE,
@@ -58,7 +57,6 @@ ALL_SURFACE_SCAFFOLDS = [
     SCAFFOLD_CONSIDER_THEM,
     SCAFFOLD_PAUSE,
     SCAFFOLD_CURATE_NOTIONS,
-    SCAFFOLD_CONSOLIDATE,
 ]
 
 
@@ -97,9 +95,6 @@ class TestScaffoldDesignPrinciples:
     def test_backend_tool_names_allowed_in_remember(self) -> None:
         assert "create_episode" in SCAFFOLD_REMEMBER
 
-    def test_backend_tool_names_allowed_in_consolidate(self) -> None:
-        assert "create_episode" in SCAFFOLD_CONSOLIDATE
-
 
 class TestScaffoldContent:
     """Verify key content of each scaffold per §12.2."""
@@ -128,15 +123,12 @@ class TestScaffoldContent:
             "Did this monologue close, or is something still unfinished?\n"
             "If something is open, end your monologues with 'Still open:' — a line or two. "
             "wake_up will carry it forward.\n"
-            'If a question crystallized here, hold it: '
+            "If a question crystallized here, hold it: "
             'update_self(field="new_question", value={"question": ..., "importance": 1-5}).'
         )
 
     def test_curate_notions_ring_true(self) -> None:
         assert "ring true" in SCAFFOLD_CURATE_NOTIONS.lower()
-
-    def test_consolidate_story(self) -> None:
-        assert "story" in SCAFFOLD_CONSOLIDATE.lower()
 
 
 class TestRender:

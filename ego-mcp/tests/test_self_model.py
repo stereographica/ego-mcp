@@ -60,7 +60,9 @@ class TestSelfModelStore:
         assert resolved is True
         assert model_after.unresolved_questions == []
 
-    def test_add_question_stores_importance_and_created_at(self, tmp_path: Path) -> None:
+    def test_add_question_stores_importance_and_created_at(
+        self, tmp_path: Path
+    ) -> None:
         path = tmp_path / "self_model.json"
         store = SelfModelStore(path)
         qid = store.add_question("How should I pace learning?", importance=5)

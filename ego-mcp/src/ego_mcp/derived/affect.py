@@ -64,24 +64,13 @@ def arousal_direction(da: float) -> str:
     return DIRECTION_STEADY
 
 
-def _parse_time(value: Any) -> datetime | None:
-    """Parse an ISO timestamp, returning ``None`` for anything unusable."""
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.strip())
-    except ValueError:
-        return None
-    return timezone_utils.localize(parsed)
-
-
 def _age_days(memory: Memory, now: datetime) -> float | None:
     """Age of ``memory`` in days, or ``None`` when the timestamp is unusable.
 
     A memory we cannot place in time belongs in neither window: it would move a
     mean without being evidence of *when* that feeling happened.
     """
-    parsed = _parse_time(memory.timestamp)
+    parsed = timezone_utils.parse_iso(memory.timestamp)
     if parsed is None:
         return None
     elapsed = (timezone_utils.localize(now) - parsed).total_seconds()

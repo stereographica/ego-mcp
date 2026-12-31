@@ -82,6 +82,7 @@ cd ego-mcp
 GEMINI_API_KEY=test-key uv run pytest tests -v
 uv run isort --check-only src tests
 uv run ruff check src tests
+uv run ruff format --check src tests
 uv run mypy src tests
 ```
 
@@ -138,6 +139,7 @@ uv sync --extra dev
 GEMINI_API_KEY=test-key uv run pytest tests -v
 uv run isort --check-only src tests
 uv run ruff check src tests
+uv run ruff format --check src tests
 uv run mypy src tests
 ```
 

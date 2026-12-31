@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import logging
-import math
 import re
 from collections import Counter
 from datetime import datetime, timedelta
 from typing import Any
 
 from ego_mcp import timezone_utils
+from ego_mcp._memory_scoring import cosine_similarity
 from ego_mcp.absence import approx_ago_words
 from ego_mcp.config import EgoConfig
 from ego_mcp.derived.contract import DerivedReader
@@ -29,18 +29,6 @@ logger = logging.getLogger(__name__)
 def _self_model_store_for_memory(memory: MemoryStore) -> SelfModelStore:
     """Create a self-model store using the same configured data directory as memory."""
     return SelfModelStore(memory.data_dir / "self_model.json")
-
-
-def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
-    """Cosine similarity for embedding vectors."""
-    if not vec_a or not vec_b or len(vec_a) != len(vec_b):
-        return 0.0
-    dot = sum(a * b for a, b in zip(vec_a, vec_b))
-    norm_a = math.sqrt(sum(a * a for a in vec_a))
-    norm_b = math.sqrt(sum(b * b for b in vec_b))
-    if norm_a == 0.0 or norm_b == 0.0:
-        return 0.0
-    return dot / (norm_a * norm_b)
 
 
 def _fading_or_dormant_questions(
@@ -79,9 +67,13 @@ def _find_related_forgotten_questions(
     candidates: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Find fading/dormant unresolved questions semantically related to new content."""
-    source_candidates = candidates if candidates is not None else _fading_or_dormant_questions(memory)
+    source_candidates = (
+        candidates if candidates is not None else _fading_or_dormant_questions(memory)
+    )
     filtered = [
-        q for q in source_candidates if isinstance(q.get("question"), str) and q.get("question")
+        q
+        for q in source_candidates
+        if isinstance(q.get("question"), str) and q.get("question")
     ][:max_candidates]
     if not filtered:
         return []
@@ -96,14 +88,10 @@ def _find_related_forgotten_questions(
 
     related: list[dict[str, Any]] = []
     for question, embedding in zip(filtered, question_embeddings):
-        similarity = _cosine_similarity(content_embedding, embedding)
+        similarity = cosine_similarity(content_embedding, embedding)
         if similarity > threshold:
             salience = float(question.get("salience", 0.0))
-            band = (
-                "dormant"
-                if salience <= QUESTION_DORMANT_MAX_SALIENCE
-                else "fading"
-            )
+            band = "dormant" if salience <= QUESTION_DORMANT_MAX_SALIENCE else "fading"
             related.append({**question, "trigger_similarity": similarity, "band": band})
 
     related.sort(key=lambda q: float(q.get("trigger_similarity", 0.0)), reverse=True)
@@ -142,11 +130,9 @@ def _frequency_words(last_7d: int, *, matched_person: bool) -> str:
 
 
 def _last_interaction_words(timestamp: str, now: datetime) -> str:
-    try:
-        parsed = datetime.fromisoformat(timestamp)
-    except ValueError:
+    parsed = timezone_utils.parse_iso(timestamp)
+    if parsed is None:
         return ""
-    parsed = timezone_utils.localize(parsed)
     elapsed_days = max(
         0.0,
         (now - parsed).total_seconds() / 86400.0,
@@ -173,14 +159,9 @@ async def _summarize_conversation_tendency(
     for mem in pool:
         tone = mem.emotional_trace.primary.value
         tones[tone] = tones.get(tone, 0) + 1
-        try:
-            ts = datetime.fromisoformat(mem.timestamp)
-            if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=timezone_utils.app_timezone())
-            if ts >= window_start:
-                last_7d += 1
-        except ValueError:
-            continue
+        ts = timezone_utils.parse_iso(mem.timestamp)
+        if ts is not None and ts >= window_start:
+            last_7d += 1
 
     dominant_tone = max(tones.items(), key=lambda x: x[1])[0]
     frequency = _frequency_words(last_7d, matched_person=bool(filtered))
@@ -273,7 +254,11 @@ async def _derive_desire_modulation(
     recent_memories: list[Memory] | None = None,
 ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
     """Infer transient desire modifiers from recent memory context."""
-    recent = recent_memories if recent_memories is not None else await memory.list_recent(n=30)
+    recent = (
+        recent_memories
+        if recent_memories is not None
+        else await memory.list_recent(n=30)
+    )
     context_boosts: dict[str, float] = {}
     fading_important = (
         fading_important_questions
@@ -325,21 +310,22 @@ async def _derive_desire_modulation(
             emotional_modulation.get("expression", 0.0) + 0.04
         )
 
-    anxious_count = sum(1 for m in recent if m.emotional_trace.primary.value == "anxious")
+    anxious_count = sum(
+        1 for m in recent if m.emotional_trace.primary.value == "anxious"
+    )
     if anxious_count >= 2:
         anxious_boost = min(0.10, anxious_count * 0.03)
         emotional_modulation["cognitive_coherence"] = (
             emotional_modulation.get("cognitive_coherence", 0.0) + anxious_boost
         )
-        emotional_modulation["social_thirst"] = (
-            emotional_modulation.get("social_thirst", 0.0) + min(0.08, anxious_count * 0.02)
-        )
+        emotional_modulation["social_thirst"] = emotional_modulation.get(
+            "social_thirst", 0.0
+        ) + min(0.08, anxious_count * 0.02)
 
     if fading_important:
-        context_boosts["cognitive_coherence"] = (
-            context_boosts.get("cognitive_coherence", 0.0)
-            + min(0.12, len(fading_important) * 0.04)
-        )
+        context_boosts["cognitive_coherence"] = context_boosts.get(
+            "cognitive_coherence", 0.0
+        ) + min(0.12, len(fading_important) * 0.04)
 
     surprise_strength = max(
         (

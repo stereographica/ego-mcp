@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import fields
 
 import pytest
+
+from ego_mcp import _server_runtime
 
 
 @pytest.fixture(autouse=True)
@@ -31,3 +34,13 @@ def _cleanup_chromadb_systems() -> Iterator[None]:
         except Exception:
             pass
     SharedSystemClient.clear_system_cache()
+
+
+@pytest.fixture(autouse=True)
+def _unconfigured_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start each test without the server state an earlier test left behind."""
+    blank = _server_runtime.ServerRuntime()
+    for field in fields(blank):
+        monkeypatch.setattr(
+            _server_runtime.current, field.name, getattr(blank, field.name)
+        )

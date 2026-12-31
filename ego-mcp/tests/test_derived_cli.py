@@ -205,7 +205,9 @@ def test_run_writes_one_file_per_lens(
     valid_until = datetime.fromisoformat(recurrence["valid_until"])
     assert valid_until - generated_at == timedelta(hours=36)
 
-    dreams = json.loads((_derived(data_dir) / "dreams.json").read_text(encoding="utf-8"))
+    dreams = json.loads(
+        (_derived(data_dir) / "dreams.json").read_text(encoding="utf-8")
+    )
     assert datetime.fromisoformat(dreams["valid_until"]) - datetime.fromisoformat(
         dreams["generated_at"]
     ) == timedelta(hours=12)

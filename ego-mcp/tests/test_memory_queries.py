@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, cast
 
+import numpy as np
 import pytest
 
 from ego_mcp import _memory_queries, timezone_utils
@@ -39,7 +40,9 @@ class _FakeCollection:
         filtered = self._rows
         if where is not None:
             filtered = [
-                row for row in filtered if row[2].get("category") == where.get("category")
+                row
+                for row in filtered
+                if row[2].get("category") == where.get("category")
             ]
         selected = filtered[:limit]
         ids = [row[0] for row in selected]
@@ -149,7 +152,10 @@ class _AdvancedCollection:
         ]
         payload: dict[str, list[Any]] = {"ids": [row[0] for row in found]}
         if include == ["embeddings"]:
-            payload["embeddings"] = [[float(index), 0.0, 0.0] for index, _row in enumerate(found)]
+            # The real collection returns an array, whose truth value is an error.
+            payload["embeddings"] = np.array(  # type: ignore[assignment]
+                [[float(index), 0.0, 0.0] for index, _row in enumerate(found)]
+            )
         else:
             payload["documents"] = [row[1] for row in found]
             payload["metadatas"] = [row[2] for row in found]
@@ -198,8 +204,12 @@ class _AdvancedStore:
     ) -> None:
         self._candidate_ids = list(ids)
 
-    def _retrieve_hopfield(self, _query_embedding: list[float]) -> tuple[list[float], list[float]]:
-        similarities = [1.0 - index * 0.2 for index, _memory_id in enumerate(self._candidate_ids)]
+    def _retrieve_hopfield(
+        self, _query_embedding: list[float]
+    ) -> tuple[list[float], list[float]]:
+        similarities = [
+            1.0 - index * 0.2 for index, _memory_id in enumerate(self._candidate_ids)
+        ]
         return [0.0, 0.0, 0.0], similarities
 
     def _recall_results(
@@ -803,9 +813,9 @@ class _HybridCollection:
     ) -> dict[str, list[list[Any]]]:
         del query_texts, where
         assert include == ["documents", "metadatas", "distances"]
-        selected = [
-            row for row in self._semantic_rows if ids is None or row[0] in ids
-        ][:n_results]
+        selected = [row for row in self._semantic_rows if ids is None or row[0] in ids][
+            :n_results
+        ]
         return {
             "ids": [[row[0] for row in selected]],
             "documents": [[row[1] for row in selected]],
@@ -832,7 +842,9 @@ class _HybridCollection:
 
 
 class _HybridStore:
-    def __init__(self, collection: _HybridCollection, lexical: _FakeLexicalIndex) -> None:
+    def __init__(
+        self, collection: _HybridCollection, lexical: _FakeLexicalIndex
+    ) -> None:
         self._collection = collection
         self.lexical = lexical
 

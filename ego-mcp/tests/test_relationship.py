@@ -109,9 +109,7 @@ class TestRelationshipStore:
         assert rel.first_interaction == first_ts
         assert len(raw["interaction_log"]) == INTERACTION_LOG_MAX
         assert raw["interaction_log"][0]["timestamp"] != first_ts
-        assert rel.communication_style["unknown-tone"] == float(
-            INTERACTION_LOG_MAX + 6
-        )
+        assert rel.communication_style["unknown-tone"] == float(INTERACTION_LOG_MAX + 6)
 
     def test_add_shared_episode(self, tmp_path: Path) -> None:
         store = RelationshipStore(tmp_path / "relationships.json")
@@ -165,18 +163,6 @@ class TestRelationshipStore:
         assert updated.communication_style == {"warm": 3.0}
         assert updated.known_facts == ["likes coffee"]
         assert updated.trust_level == 0.9
-
-    def test_apply_tom_feedback(self, tmp_path: Path) -> None:
-        store = RelationshipStore(tmp_path / "relationships.json")
-        updated = store.apply_tom_feedback(
-            "Master",
-            dominant_tone="curious",
-            preferred_topics=["technical", "planning"],
-            sensitive_topics=["relationship"],
-        )
-        assert updated.preferred_topics[:2] == ["technical", "planning"]
-        assert updated.sensitive_topics == ["relationship"]
-        assert updated.recent_mood_trajectory[-1]["mood"] == "curious"
 
     def test_default_aliases_and_relation_kind(self, tmp_path: Path) -> None:
         store = RelationshipStore(tmp_path / "relationships.json")

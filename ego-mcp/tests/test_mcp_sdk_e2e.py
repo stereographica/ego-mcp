@@ -98,12 +98,16 @@ async def test_sdk_wake_up_smoke(tmp_path: Path) -> None:
 
 
 @pytest.mark.anyio
-async def test_sdk_returns_tool_error_for_invalid_desire_catalog(tmp_path: Path) -> None:
+async def test_sdk_returns_tool_error_for_invalid_desire_catalog(
+    tmp_path: Path,
+) -> None:
     data_dir = tmp_path / "ego-data"
     settings_path = data_dir / "settings" / "desires.json"
     settings_path.parent.mkdir(parents=True, exist_ok=True)
     settings_path.write_text(
-        json.dumps({"version": 1, "fixed_desires": {}, "implicit_rules": [], "emergent": {}}),
+        json.dumps(
+            {"version": 1, "fixed_desires": {}, "implicit_rules": [], "emergent": {}}
+        ),
         encoding="utf-8",
     )
 

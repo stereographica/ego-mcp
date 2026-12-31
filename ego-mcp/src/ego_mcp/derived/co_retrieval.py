@@ -121,9 +121,7 @@ class CoRetrievalLens:
 
         for at, ids in snapshot.co_retrievals:
             kept = [
-                memory_id
-                for memory_id in dict.fromkeys(ids)
-                if memory_id in existing
+                memory_id for memory_id in dict.fromkeys(ids) if memory_id in existing
             ][:CO_RETRIEVAL_MAX_IDS_PER_RECALL]
             if len(kept) < 2:
                 continue

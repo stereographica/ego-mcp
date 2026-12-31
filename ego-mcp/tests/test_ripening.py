@@ -10,10 +10,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import ego_mcp._server_backend_handlers as backend_mod
+import ego_mcp._server_backend_consolidate as consolidate_mod
+import ego_mcp._server_runtime as runtime_mod
 import ego_mcp._server_surface_attune as attune_mod
 import ego_mcp._server_surface_core as core_mod
-import ego_mcp.server as server_mod
 from ego_mcp import timezone_utils
 from ego_mcp._server_backend_handlers import _handle_update_self
 from ego_mcp._server_runtime import get_tool_metadata, reset_tool_metadata
@@ -27,6 +27,7 @@ from ego_mcp._server_surface_memory import _handle_remember
 from ego_mcp.config import EgoConfig
 from ego_mcp.consolidation import ConsolidationStats
 from ego_mcp.desire import DesireEngine
+from ego_mcp.desire_catalog import default_desire_catalog
 from ego_mcp.impulse import ImpulseManager
 from ego_mcp.notion import NotionStore
 from ego_mcp.relationship import RelationshipStore
@@ -64,11 +65,15 @@ def _surface_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
         return {}, {}, {}
 
-    monkeypatch.setattr(core_mod, "_relationship_snapshot_override", fake_relationship_snapshot)
-    monkeypatch.setattr(core_mod, "_derive_desire_modulation_override", fake_derive)
-    monkeypatch.setattr(attune_mod, "_derive_desire_modulation_override", fake_derive)
-    monkeypatch.setattr(core_mod, "get_notion_store", lambda: NotionStore(Path("/tmp/no-notions.json")))
-    monkeypatch.setattr(attune_mod, "get_notion_store", lambda: MagicMock(list_all=lambda: []))
+    monkeypatch.setattr(core_mod, "_relationship_snapshot", fake_relationship_snapshot)
+    monkeypatch.setattr(core_mod, "_derive_desire_modulation", fake_derive)
+    monkeypatch.setattr(attune_mod, "_derive_desire_modulation", fake_derive)
+    monkeypatch.setattr(
+        core_mod, "get_notion_store", lambda: NotionStore(Path("/tmp/no-notions.json"))
+    )
+    monkeypatch.setattr(
+        attune_mod, "get_notion_store", lambda: MagicMock(list_all=lambda: [])
+    )
 
 
 class FakeMemoryStore:
@@ -113,6 +118,7 @@ class FakeMemoryStore:
 
 
 class FakeDesire:
+    catalog = default_desire_catalog()
     _state: dict[str, Any] = {}
 
     @property
@@ -216,7 +222,12 @@ async def test_feed_rotation_limit_boundary_and_duplicate_filter(
         last_fed = "" if index == 0 else f"2026-07-01T0{index}:00:00+00:00"
         _age_question(store, qid, now, 14.5, last_fed_at=last_fed)
         question_ids.append(qid)
-    existing = {"memory_id": "m_existing", "distance": 0.4, "added_at": "old", "kind": "companion"}
+    existing = {
+        "memory_id": "m_existing",
+        "distance": 0.4,
+        "added_at": "old",
+        "kind": "companion",
+    }
     store.update_question_fields(question_ids[0], {"companions": [existing]})
     results = [
         _result(_memory("m_existing"), 0.35),
@@ -228,7 +239,9 @@ async def test_feed_rotation_limit_boundary_and_duplicate_filter(
     memory = FakeMemoryStore(by_query={"q0": results})
 
     stats = await feed_ripening_questions(store, memory, now=now)
-    q0 = next(entry for entry in store.get_question_log() if entry["id"] == question_ids[0])
+    q0 = next(
+        entry for entry in store.get_question_log() if entry["id"] == question_ids[0]
+    )
     deposited_ids = [
         companion.get("memory_id")
         for companion in q0["companions"]
@@ -236,11 +249,19 @@ async def test_feed_rotation_limit_boundary_and_duplicate_filter(
     ]
 
     assert stats.fed_questions == 5
-    assert [query for query, _n in memory.search_calls] == ["q0", "q1", "q2", "q3", "q4"]
+    assert [query for query, _n in memory.search_calls] == [
+        "q0",
+        "q1",
+        "q2",
+        "q3",
+        "q4",
+    ]
     assert deposited_ids == ["m_existing", "m_min", "m_max"]
     assert q0["companions"][1]["distance"] == 0.35
     assert q0["companions"][2]["distance"] == 0.65
-    q5 = next(entry for entry in store.get_question_log() if entry["id"] == question_ids[5])
+    q5 = next(
+        entry for entry in store.get_question_log() if entry["id"] == question_ids[5]
+    )
     assert q5["last_fed_at"] == "2026-07-01T05:00:00+00:00"
 
 
@@ -284,8 +305,12 @@ async def test_feed_records_memory_tension_and_prefers_it_over_notion_tension(
     left = _memory("m-left", tags=("shared", "topic"), valence=0.3)
     right = _memory("m-right", tags=("shared", "topic"), valence=-0.3)
     notion_store = NotionStore(config.data_dir / "notions.json")
-    notion_store.save(Notion(id="n-left", label="left notion", tags=["x", "y"], valence=0.5))
-    notion_store.save(Notion(id="n-right", label="right notion", tags=["x", "y"], valence=-0.5))
+    notion_store.save(
+        Notion(id="n-left", label="left notion", tags=["x", "y"], valence=0.5)
+    )
+    notion_store.save(
+        Notion(id="n-right", label="right notion", tags=["x", "y"], valence=-0.5)
+    )
     memory = FakeMemoryStore(
         by_query={"tension question": [_result(left, 0.2), _result(right, 0.3)]}
     )
@@ -311,8 +336,14 @@ async def test_feed_records_notion_tension_when_no_memory_pair(
     _age_question(store, qid, now, 14.5)
     near = _memory("near", tags=("near",))
     notion_store = NotionStore(config.data_dir / "notions.json")
-    notion_store.save(Notion(id="n-left", label="left notion", tags=["near", "shared"], valence=0.5))
-    notion_store.save(Notion(id="n-right", label="right notion", tags=["near", "shared"], valence=-0.5))
+    notion_store.save(
+        Notion(id="n-left", label="left notion", tags=["near", "shared"], valence=0.5)
+    )
+    notion_store.save(
+        Notion(
+            id="n-right", label="right notion", tags=["near", "shared"], valence=-0.5
+        )
+    )
     memory = FakeMemoryStore(by_query={"notion tension question": [_result(near, 0.2)]})
 
     await feed_ripening_questions(store, memory, notion_store, now=now)
@@ -343,7 +374,11 @@ async def test_consolidate_feeds_questions_and_reports_verbatim_line(
         by_id={companion.id: companion},
         data_dir=config.data_dir,
     )
-    monkeypatch.setattr(backend_mod, "get_notion_store", lambda: NotionStore(config.data_dir / "notions.json"))
+    monkeypatch.setattr(
+        consolidate_mod,
+        "get_notion_store",
+        lambda: NotionStore(config.data_dir / "notions.json"),
+    )
 
     class FakeConsolidation:
         async def run(self, _memory: object) -> ConsolidationStats:
@@ -354,7 +389,7 @@ async def test_consolidate_feeds_questions_and_reports_verbatim_line(
                 refreshed_memories=0,
             )
 
-    result = await backend_mod._handle_consolidate(
+    result = await consolidate_mod._handle_consolidate(
         cast(Any, memory),
         cast(Any, FakeConsolidation()),
         config,
@@ -384,11 +419,33 @@ async def test_pick_and_build_resurfacing_block_clears_once_and_keeps_lineage(
         lineage=["q_root"],
     )
     companions: list[dict[str, Any]] = [
-        {"memory_id": "m1", "distance": 0.4, "added_at": "2026-07-01T10:00:00+00:00", "kind": "companion"},
-        {"memory_id": "m2", "distance": 0.5, "added_at": "2026-07-01T11:00:00+00:00", "kind": "companion"},
-        {"memory_id": "m3", "distance": 0.6, "added_at": "2026-07-01T12:00:00+00:00", "kind": "companion"},
+        {
+            "memory_id": "m1",
+            "distance": 0.4,
+            "added_at": "2026-07-01T10:00:00+00:00",
+            "kind": "companion",
+        },
+        {
+            "memory_id": "m2",
+            "distance": 0.5,
+            "added_at": "2026-07-01T11:00:00+00:00",
+            "kind": "companion",
+        },
+        {
+            "memory_id": "m3",
+            "distance": 0.6,
+            "added_at": "2026-07-01T12:00:00+00:00",
+            "kind": "companion",
+        },
     ]
-    _age_question(store, qid, now, 14.5, last_fed_at="2026-07-01T12:00:00+00:00", companions=companions)
+    _age_question(
+        store,
+        qid,
+        now,
+        14.5,
+        last_fed_at="2026-07-01T12:00:00+00:00",
+        companions=companions,
+    )
     memories = {
         "m1": _memory("m1", content="private companion text", private=True),
         "m2": _memory("m2", content="second companion text"),
@@ -409,8 +466,13 @@ async def test_pick_and_build_resurfacing_block_clears_once_and_keeps_lineage(
     assert block is not None
     assert "A question you'd set aside has gathered strange companions:" in block
     assert f'"[{qid}] What should return?"' in block
-    assert 'update_self(field="new_question", value={"question": ..., "supersedes": "' in block
-    assert "This one is held with Alice — it may be wanting to go back to them." in block
+    assert (
+        'update_self(field="new_question", value={"question": ..., "supersedes": "'
+        in block
+    )
+    assert (
+        "This one is held with Alice — it may be wanting to go back to them." in block
+    )
     assert "private companion text" in block
     reloaded = SelfModelStore(config.data_dir / "self_model.json").get_question_log()[0]
     assert reloaded["companions"] == []
@@ -433,7 +495,12 @@ async def test_deleted_deposits_clear_without_presentation(
     companions: list[dict[str, Any]] = [
         {"memory_id": "gone1", "distance": 0.4, "added_at": "a", "kind": "companion"},
         {"memory_id": "gone2", "distance": 0.4, "added_at": "b", "kind": "companion"},
-        {"notion_id": "n1", "paired_notion_id": "n2", "added_at": "c", "kind": "tension_notion"},
+        {
+            "notion_id": "n1",
+            "paired_notion_id": "n2",
+            "added_at": "c",
+            "kind": "tension_notion",
+        },
     ]
     _age_question(store, qid, now, 14.5, companions=companions)
 
@@ -446,7 +513,12 @@ async def test_deleted_deposits_clear_without_presentation(
     )
 
     assert block is None
-    assert SelfModelStore(config.data_dir / "self_model.json").get_question_log()[0]["companions"] == []
+    assert (
+        SelfModelStore(config.data_dir / "self_model.json").get_question_log()[0][
+            "companions"
+        ]
+        == []
+    )
     assert get_tool_metadata() == {}
 
 
@@ -476,9 +548,14 @@ async def test_wake_up_ripening_occupies_open_edges_and_introspect_then_falls_ba
     )
 
     first = await _handle_wake_up(config, cast(Any, memory), cast(Any, FakeDesire()))
-    second = await _handle_introspect(config, cast(Any, memory), cast(Any, FakeDesire()))
+    second = await _handle_introspect(
+        config, cast(Any, memory), cast(Any, FakeDesire())
+    )
 
-    assert "Open edges:\nA question you'd set aside has gathered strange companions:" in first
+    assert (
+        "Open edges:\nA question you'd set aside has gathered strange companions:"
+        in first
+    )
     assert "Ripened edge" in first
     assert "Active top should wait" not in first
     assert "A question you'd set aside has gathered strange companions:" not in second
@@ -513,14 +590,18 @@ async def test_introspect_ripening_replaces_resurfacing_but_second_path_remains(
         }
     )
 
-    ripened = await _handle_introspect(config, cast(Any, memory), cast(Any, FakeDesire()))
+    ripened = await _handle_introspect(
+        config, cast(Any, memory), cast(Any, FakeDesire())
+    )
     assert "A question you'd set aside has gathered strange companions:" in ripened
     assert "Resurfacing (you'd almost forgotten):" not in ripened
 
     reloaded_store = SelfModelStore(config.data_dir / "self_model.json")
     q2 = reloaded_store.add_question("Ordinary forgotten edge", importance=2)
     _age_question(reloaded_store, q2, now, 14.5)
-    triggered = await _handle_introspect(config, cast(Any, memory), cast(Any, FakeDesire()))
+    triggered = await _handle_introspect(
+        config, cast(Any, memory), cast(Any, FakeDesire())
+    )
     assert "Resurfacing (you'd almost forgotten):" in triggered
     assert f"[{q2}] Ordinary forgotten edge" in triggered
 
@@ -578,8 +659,12 @@ async def test_new_question_with_and_supersedes_lifecycle(
     )
     entries = SelfModelStore(config.data_dir / "self_model.json").get_question_log()
     new_entry = next(entry for entry in entries if entry["question"] == "New wording")
-    unknown_entry = next(entry for entry in entries if entry["question"] == "Shared raw")
-    alias_entry = next(entry for entry in entries if entry["question"] == "Shared alias")
+    unknown_entry = next(
+        entry for entry in entries if entry["question"] == "Shared raw"
+    )
+    alias_entry = next(
+        entry for entry in entries if entry["question"] == "Shared alias"
+    )
 
     assert f"It carries forward {old_id}." in result
     assert new_entry["lineage"] == ["q_root", old_id]
@@ -589,7 +674,9 @@ async def test_new_question_with_and_supersedes_lifecycle(
     assert "Held with Mystery." in unknown
     assert alias_entry["person_id"] == "alice"
     assert "Held with Alice." in aliased
-    assert "(supersedes q_missing not found — held as a fresh question.)" in bad_supersedes
+    assert (
+        "(supersedes q_missing not found — held as a fresh question.)" in bad_supersedes
+    )
 
 
 @pytest.mark.asyncio
@@ -617,7 +704,9 @@ async def test_consider_them_and_introspect_show_person_questions(
     monkeypatch.setattr(core_mod, "_summarize_conversation_tendency", fake_tendency)
     memory = FakeMemoryStore()
     consider = await _handle_consider_them(config, cast(Any, memory), {"person": "Al"})
-    introspect = await _handle_introspect(config, cast(Any, memory), cast(Any, FakeDesire()))
+    introspect = await _handle_introspect(
+        config, cast(Any, memory), cast(Any, FakeDesire())
+    )
 
     assert "Held together with Alice:\n- " in consider
     assert f"- [{q1}] First shared" in consider
@@ -632,9 +721,9 @@ async def test_reunion_frames_attach_one_shared_question(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        server_mod, "_notions", NotionStore(config.data_dir / "notions.json")
+        runtime_mod.current, "notions", NotionStore(config.data_dir / "notions.json")
     )
-    monkeypatch.setattr(server_mod, "_impulse", ImpulseManager())
+    monkeypatch.setattr(runtime_mod.current, "impulse", ImpulseManager())
     now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
     monkeypatch.setattr(timezone_utils, "now", lambda: now)
     relationships = RelationshipStore(config.data_dir / "relationships" / "models.json")
@@ -649,13 +738,20 @@ async def test_reunion_frames_attach_one_shared_question(
 
     wake = await _handle_wake_up(config, cast(Any, memory), cast(Any, FakeDesire()))
     assert "Reunited with Alice recently" in wake
-    assert f'There\'s something you two left open: "[{qid}] Shared reunion question"' in wake
+    assert (
+        f'There\'s something you two left open: "[{qid}] Shared reunion question"'
+        in wake
+    )
 
     relationships.add_interaction("alice", "2026-06-01T12:00:00+00:00", "calm")
-    saved = _memory("saved", content="returning shared moment", timestamp=now.isoformat())
+    saved = _memory(
+        "saved", content="returning shared moment", timestamp=now.isoformat()
+    )
 
     class SavingMemory(FakeMemoryStore):
-        async def save_with_auto_link(self, **_kwargs: Any) -> tuple[Memory, int, list[Any], None]:
+        async def save_with_auto_link(
+            self, **_kwargs: Any
+        ) -> tuple[Memory, int, list[Any], None]:
             return saved, 0, [], None
 
         def _ensure_connected(self) -> Any:
@@ -668,7 +764,10 @@ async def test_reunion_frames_attach_one_shared_question(
     )
 
     assert "A shared moment after a while" in remember
-    assert f'There\'s something you two left open: "[{qid}] Shared reunion question"' in remember
+    assert (
+        f'There\'s something you two left open: "[{qid}] Shared reunion question"'
+        in remember
+    )
 
 
 @pytest.mark.asyncio
@@ -677,9 +776,9 @@ async def test_attune_ripening_presence_probability_and_non_disclosure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        server_mod, "_notions", NotionStore(config.data_dir / "notions.json")
+        runtime_mod.current, "notions", NotionStore(config.data_dir / "notions.json")
     )
-    monkeypatch.setattr(server_mod, "_impulse", ImpulseManager())
+    monkeypatch.setattr(runtime_mod.current, "impulse", ImpulseManager())
     reset_tool_metadata()
     now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
     monkeypatch.setattr(timezone_utils, "now", lambda: now)
@@ -693,7 +792,9 @@ async def test_attune_ripening_presence_probability_and_non_disclosure(
         qid,
         now,
         14.5,
-        companions=[{"memory_id": "m1", "distance": 0.4, "added_at": "a", "kind": "companion"}],
+        companions=[
+            {"memory_id": "m1", "distance": 0.4, "added_at": "a", "kind": "companion"}
+        ],
     )
     monkeypatch.setattr("ego_mcp._server_surface_attune.random.random", lambda: 0.0)
     memory = FakeMemoryStore()

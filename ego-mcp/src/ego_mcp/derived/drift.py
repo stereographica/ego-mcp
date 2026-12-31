@@ -24,6 +24,7 @@ from typing import Any
 
 import numpy as np
 
+from ego_mcp import timezone_utils
 from ego_mcp.derived.graph import centroid, cosine_distance
 from ego_mcp.derived.source import SourceSnapshot
 from ego_mcp.notion import is_conviction
@@ -50,27 +51,6 @@ DRIFT_DISTANCE_DIGITS = 3
 DRIFT_RATIO_DIGITS = 2
 
 _SECONDS_PER_DAY = 86400.0
-
-
-def _parse_moment(value: str, *, reference: datetime) -> datetime | None:
-    """Parse an ISO timestamp into something comparable with ``reference``.
-
-    A naive timestamp adopts the reference's timezone (the stores write local
-    ISO strings); an aware timestamp compared against a naive reference is
-    stripped. Anything unparsable is ``None`` — the caller drops it rather than
-    guessing where it belongs in time.
-    """
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None and reference.tzinfo is not None:
-        return parsed.replace(tzinfo=reference.tzinfo)
-    if parsed.tzinfo is not None and reference.tzinfo is None:
-        return parsed.replace(tzinfo=None)
-    return parsed
 
 
 def _split_halves(
@@ -114,7 +94,7 @@ def _sources(
         memory = memory_by_id.get(memory_id)
         if memory is None or memory_id not in embeddings:
             continue
-        moment = _parse_moment(memory.timestamp, reference=now)
+        moment = timezone_utils.parse_like(memory.timestamp, now)
         if moment is None:
             continue
         seen.add(memory_id)
@@ -171,7 +151,7 @@ def _stale_days(notion: Notion, *, now: datetime) -> float | None:
     """Return the days since a conviction was reinforced, or ``None``."""
     if not is_conviction(notion):
         return None
-    reinforced = _parse_moment(notion.last_reinforced, reference=now)
+    reinforced = timezone_utils.parse_like(notion.last_reinforced, now)
     if reinforced is None:
         return None
     days = (now - reinforced).total_seconds() / _SECONDS_PER_DAY

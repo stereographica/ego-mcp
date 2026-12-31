@@ -8,7 +8,9 @@ from ego_mcp._memory_formatting import _approx_time, format_memory_by_decay
 from ego_mcp.types import Category, Emotion, EmotionalTrace, Memory
 
 
-def _memory(timestamp: str, content: str = "A memory about signal and pattern") -> Memory:
+def _memory(
+    timestamp: str, content: str = "A memory about signal and pattern"
+) -> Memory:
     return Memory(
         content=content,
         timestamp=timestamp,

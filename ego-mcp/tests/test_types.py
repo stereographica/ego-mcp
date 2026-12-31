@@ -5,7 +5,6 @@ from __future__ import annotations
 from ego_mcp.types import (
     BodyState,
     Category,
-    DesireState,
     Emotion,
     EmotionalTrace,
     LinkType,
@@ -106,13 +105,6 @@ class TestDataclassDefaults:
         assert msr.decay == 1.0
         assert msr.hopfield_score is None
         assert msr.is_proust is False
-
-    def test_desire_state(self) -> None:
-        ds = DesireState()
-        assert ds.level == 0.0
-        assert ds.satisfaction_quality == 0.5
-        assert ds.is_emergent is False
-        assert ds.created == ""
 
     def test_notion(self) -> None:
         notion = Notion()

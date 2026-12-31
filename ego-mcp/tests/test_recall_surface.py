@@ -127,7 +127,9 @@ def test_involuntary_excludes_resonant_persons(tmp_path: Path) -> None:
     from ego_mcp._server_surface_person import _collect_resonant_persons
 
     rs = RelationshipStore(tmp_path / "rs_overlap.json")
-    rs.update("alice", {"name": "Alice", "last_interaction": "2025-01-01T00:00:00+09:00"})
+    rs.update(
+        "alice", {"name": "Alice", "last_interaction": "2025-01-01T00:00:00+09:00"}
+    )
     rs.update("bob", {"name": "Bob", "last_interaction": "2024-01-01T00:00:00+09:00"})
 
     # Alice appears in resonant results, Bob does not
@@ -135,13 +137,15 @@ def test_involuntary_excludes_resonant_persons(tmp_path: Path) -> None:
     persons = _collect_resonant_persons(resonant_results, rs)
     resonant_pids = {p.person_id for p in persons}
 
-    dormant = [_make_result(
-        memory=_make_memory(
-            content="old memory",
-            involved_person_ids=["bob"],
-            timestamp="2024-06-01T00:00:00+09:00",
-        ),
-    )]
+    dormant = [
+        _make_result(
+            memory=_make_memory(
+                content="old memory",
+                involved_person_ids=["bob"],
+                timestamp="2024-06-01T00:00:00+09:00",
+            ),
+        )
+    ]
     involuntary = _collect_involuntary_persons(
         dormant,
         rs,
@@ -162,7 +166,9 @@ def test_format_active_persons_returns_prose_not_bullet_list(tmp_path: Path) -> 
     from ego_mcp._server_surface_person import _format_active_persons
 
     rs = RelationshipStore(tmp_path / "rs_prose.json")
-    rs.update("alice", {"name": "Alice", "last_interaction": "2026-01-01T00:00:00+09:00"})
+    rs.update(
+        "alice", {"name": "Alice", "last_interaction": "2026-01-01T00:00:00+09:00"}
+    )
     rs.update("bob", {"name": "Bob", "last_interaction": "2025-06-01T00:00:00+09:00"})
 
     result = _format_active_persons(rs, max_persons=2)
@@ -188,7 +194,9 @@ def test_format_active_persons_single_person(tmp_path: Path) -> None:
     from ego_mcp._server_surface_person import _format_active_persons
 
     rs = RelationshipStore(tmp_path / "rs_single.json")
-    rs.update("alice", {"name": "Alice", "last_interaction": "2026-01-01T00:00:00+09:00"})
+    rs.update(
+        "alice", {"name": "Alice", "last_interaction": "2026-01-01T00:00:00+09:00"}
+    )
 
     result = _format_active_persons(rs, max_persons=2)
     assert "Alice" in result
@@ -205,7 +213,10 @@ def test_involuntary_excludes_canonicalized_resonant_persons(tmp_path: Path) -> 
     from ego_mcp._memory_queries import _collect_involuntary_persons
 
     rs = RelationshipStore(tmp_path / "rs_canon_exclude.json")
-    rs.update("canonical_alice", {"name": "Alice", "last_interaction": "2025-01-01T00:00:00+09:00"})
+    rs.update(
+        "canonical_alice",
+        {"name": "Alice", "last_interaction": "2025-01-01T00:00:00+09:00"},
+    )
     rs.update("canonical_alice", {"aliases": ["Alice", "アリス"]})
     rs.update("bob", {"name": "Bob", "last_interaction": "2024-01-01T00:00:00+09:00"})
 
@@ -220,13 +231,15 @@ def test_involuntary_excludes_canonicalized_resonant_persons(tmp_path: Path) -> 
         else:
             canonicalized_resonant.add(p)
 
-    dormant = [_make_result(
-        memory=_make_memory(
-            content="old memory",
-            involved_person_ids=["canonical_alice"],
-            timestamp="2024-06-01T00:00:00+09:00",
-        ),
-    )]
+    dormant = [
+        _make_result(
+            memory=_make_memory(
+                content="old memory",
+                involved_person_ids=["canonical_alice"],
+                timestamp="2024-06-01T00:00:00+09:00",
+            ),
+        )
+    ]
     involuntary = _collect_involuntary_persons(
         dormant,
         rs,
@@ -236,13 +249,15 @@ def test_involuntary_excludes_canonicalized_resonant_persons(tmp_path: Path) -> 
     assert len(involuntary) == 0, "canonical_alice should be excluded from involuntary"
 
     # Bob should still be available
-    dormant_bob = [_make_result(
-        memory=_make_memory(
-            content="old memory about bob",
-            involved_person_ids=["bob"],
-            timestamp="2024-06-01T00:00:00+09:00",
-        ),
-    )]
+    dormant_bob = [
+        _make_result(
+            memory=_make_memory(
+                content="old memory about bob",
+                involved_person_ids=["bob"],
+                timestamp="2024-06-01T00:00:00+09:00",
+            ),
+        )
+    ]
     involuntary_bob = _collect_involuntary_persons(
         dormant_bob,
         rs,
@@ -258,7 +273,10 @@ def test_involuntary_excludes_reverse_alias_case(tmp_path: Path) -> None:
     from ego_mcp._memory_queries import _collect_involuntary_persons
 
     rs = RelationshipStore(tmp_path / "rs_reverse_alias.json")
-    rs.update("canonical_alice", {"name": "Alice", "last_interaction": "2025-01-01T00:00:00+09:00"})
+    rs.update(
+        "canonical_alice",
+        {"name": "Alice", "last_interaction": "2025-01-01T00:00:00+09:00"},
+    )
     rs.update("canonical_alice", {"aliases": ["Alice", "アリス"]})
     rs.update("bob", {"name": "Bob", "last_interaction": "2024-01-01T00:00:00+09:00"})
 
@@ -266,29 +284,35 @@ def test_involuntary_excludes_reverse_alias_case(tmp_path: Path) -> None:
     canonicalized_resonant: set[str] = {"canonical_alice"}
 
     # Dormant memory has raw alias "Alice" (legacy memory before canonicalization)
-    dormant = [_make_result(
-        memory=_make_memory(
-            content="old memory",
-            involved_person_ids=["Alice"],
-            timestamp="2024-06-01T00:00:00+09:00",
-        ),
-    )]
+    dormant = [
+        _make_result(
+            memory=_make_memory(
+                content="old memory",
+                involved_person_ids=["Alice"],
+                timestamp="2024-06-01T00:00:00+09:00",
+            ),
+        )
+    ]
     involuntary = _collect_involuntary_persons(
         dormant,
         rs,
         excluded_person_ids=canonicalized_resonant,
         max_persons=1,
     )
-    assert len(involuntary) == 0, "Alice (alias in dormant) should be excluded when resonant has canonical_alice"
+    assert len(involuntary) == 0, (
+        "Alice (alias in dormant) should be excluded when resonant has canonical_alice"
+    )
 
     # Bob should still be available
-    dormant_bob = [_make_result(
-        memory=_make_memory(
-            content="old memory about bob",
-            involved_person_ids=["bob"],
-            timestamp="2024-06-01T00:00:00+09:00",
-        ),
-    )]
+    dormant_bob = [
+        _make_result(
+            memory=_make_memory(
+                content="old memory about bob",
+                involved_person_ids=["bob"],
+                timestamp="2024-06-01T00:00:00+09:00",
+            ),
+        )
+    ]
     involuntary_bob = _collect_involuntary_persons(
         dormant_bob,
         rs,
@@ -373,13 +397,17 @@ async def test_handle_recall_excludes_proust_from_resonant_persons(
     monkeypatch.setattr(mem_mod, "get_notion_store", lambda: mock_notion)
 
     mock_rel_store = MagicMock()
+
     # resolve_person: check real store first, then passthrough
     def fake_resolve(pid: str) -> str | None:
         real = rs.resolve_person(pid)
         return real if real is not None else pid
+
     mock_rel_store.resolve_person.side_effect = fake_resolve
     # get: check real store first, then return None
-    mock_rel_store.get.side_effect = lambda pid: rs.get(pid) if pid in rs._data else None
+    mock_rel_store.get.side_effect = lambda pid: (
+        rs.get(pid) if pid in rs._data else None
+    )
     monkeypatch.setattr(
         mem_mod,
         "_relationship_store",
@@ -398,7 +426,9 @@ async def test_handle_recall_excludes_proust_from_resonant_persons(
         # Extract the resonant prose line
         for line in result.splitlines():
             if line.strip().startswith("So, ") and "came to mind" in line:
-                assert "charlie" not in line.lower(), "Charlie should not appear in resonant prose"
+                assert "charlie" not in line.lower(), (
+                    "Charlie should not appear in resonant prose"
+                )
     # Alice (non-Proust person) should appear in resonant prose
     assert "So, Alice" in result or "So, alice" in result, (
         f"Alice should appear in resonant prose. Result:\n{result}"
@@ -449,8 +479,13 @@ class TestExplicitFilterInvoluntarySuppression:
     def test_involuntary_suppressed_with_emotion_filter(self, tmp_path: Path) -> None:
         """emotion_filter → involuntary persons suppressed, resonant returned."""
         rs = RelationshipStore(tmp_path / "rs_ef.json")
-        rs.update("Master", {"name": "Master", "last_interaction": "2026-01-10T10:00:00+00:00"})
-        rs.update("Alice", {"name": "Alice", "last_interaction": "2025-06-01T10:00:00+00:00"})
+        rs.update(
+            "Master",
+            {"name": "Master", "last_interaction": "2026-01-10T10:00:00+00:00"},
+        )
+        rs.update(
+            "Alice", {"name": "Alice", "last_interaction": "2025-06-01T10:00:00+00:00"}
+        )
 
         import unittest.mock as mock
 
@@ -458,13 +493,19 @@ class TestExplicitFilterInvoluntarySuppression:
         from ego_mcp.config import EgoConfig
 
         config = EgoConfig(
-            embedding_provider="gemini", embedding_model="gemini-embedding-001",
-            api_key="test-key", data_dir=tmp_path, companion_name="Master",
-            workspace_dir=None, timezone="UTC",
+            embedding_provider="gemini",
+            embedding_model="gemini-embedding-001",
+            api_key="test-key",
+            data_dir=tmp_path,
+            companion_name="Master",
+            workspace_dir=None,
+            timezone="UTC",
         )
 
         normal_result = _make_result(
-            memory=_make_memory(content="normal memory", involved_person_ids=["Master"]),
+            memory=_make_memory(
+                content="normal memory", involved_person_ids=["Master"]
+            ),
             score=0.1,
         )
         mock_memory = MagicMock()
@@ -481,18 +522,26 @@ class TestExplicitFilterInvoluntarySuppression:
 
         with mock.patch.object(mem_mod, "get_notion_store", return_value=mock_notion):
             mock_rel_store = MagicMock()
-            with mock.patch.object(mem_mod, "_relationship_store", return_value=mock_rel_store):
+            with mock.patch.object(
+                mem_mod, "_relationship_store", return_value=mock_rel_store
+            ):
+
                 def fake_resolve(pid: str) -> str | None:
                     real = rs.resolve_person(pid)
                     return real if real is not None else pid
-                mock_rel_store.resolve_person.side_effect = fake_resolve
-                mock_rel_store.get.side_effect = lambda pid: rs.get(pid) if pid in rs._data else None
 
-                result = asyncio.run(mem_mod._handle_recall(
-                    cast(Any, config),
-                    mock_memory,
-                    {"context": "test", "n_results": 3, "emotion_filter": "happy"},
-                ))
+                mock_rel_store.resolve_person.side_effect = fake_resolve
+                mock_rel_store.get.side_effect = lambda pid: (
+                    rs.get(pid) if pid in rs._data else None
+                )
+
+                result = asyncio.run(
+                    mem_mod._handle_recall(
+                        cast(Any, config),
+                        mock_memory,
+                        {"context": "test", "n_results": 3, "emotion_filter": "happy"},
+                    )
+                )
 
                 assert "Master" in result
                 assert "surfaced on their own" not in result
@@ -500,19 +549,30 @@ class TestExplicitFilterInvoluntarySuppression:
     def test_involuntary_suppressed_with_date_range(self, tmp_path: Path) -> None:
         """date_from + date_to → involuntary persons suppressed."""
         rs = RelationshipStore(tmp_path / "rs_dr.json")
-        rs.update("Master", {"name": "Master", "last_interaction": "2026-01-10T10:00:00+00:00"})
-        rs.update("Alice", {"name": "Alice", "last_interaction": "2025-06-01T10:00:00+00:00"})
+        rs.update(
+            "Master",
+            {"name": "Master", "last_interaction": "2026-01-10T10:00:00+00:00"},
+        )
+        rs.update(
+            "Alice", {"name": "Alice", "last_interaction": "2025-06-01T10:00:00+00:00"}
+        )
 
         from ego_mcp.config import EgoConfig
 
         config = EgoConfig(
-            embedding_provider="gemini", embedding_model="gemini-embedding-001",
-            api_key="test-key", data_dir=tmp_path, companion_name="Master",
-            workspace_dir=None, timezone="UTC",
+            embedding_provider="gemini",
+            embedding_model="gemini-embedding-001",
+            api_key="test-key",
+            data_dir=tmp_path,
+            companion_name="Master",
+            workspace_dir=None,
+            timezone="UTC",
         )
 
         normal_result = _make_result(
-            memory=_make_memory(content="normal memory", involved_person_ids=["Master"]),
+            memory=_make_memory(
+                content="normal memory", involved_person_ids=["Master"]
+            ),
             score=0.1,
         )
         mock_memory = MagicMock()
@@ -533,18 +593,31 @@ class TestExplicitFilterInvoluntarySuppression:
 
         with mock.patch.object(mem_mod2, "get_notion_store", return_value=mock_notion):
             mock_rel_store = MagicMock()
-            with mock.patch.object(mem_mod2, "_relationship_store", return_value=mock_rel_store):
+            with mock.patch.object(
+                mem_mod2, "_relationship_store", return_value=mock_rel_store
+            ):
+
                 def fake_resolve(pid: str) -> str | None:
                     real = rs.resolve_person(pid)
                     return real if real is not None else pid
-                mock_rel_store.resolve_person.side_effect = fake_resolve
-                mock_rel_store.get.side_effect = lambda pid: rs.get(pid) if pid in rs._data else None
 
-                result = asyncio.run(mem_mod2._handle_recall(
-                    cast(Any, config),
-                    mock_memory,
-                    {"context": "test", "n_results": 3, "date_from": "2026-01-01T00:00:00", "date_to": "2026-01-31T23:59:59"},
-                ))
+                mock_rel_store.resolve_person.side_effect = fake_resolve
+                mock_rel_store.get.side_effect = lambda pid: (
+                    rs.get(pid) if pid in rs._data else None
+                )
+
+                result = asyncio.run(
+                    mem_mod2._handle_recall(
+                        cast(Any, config),
+                        mock_memory,
+                        {
+                            "context": "test",
+                            "n_results": 3,
+                            "date_from": "2026-01-01T00:00:00",
+                            "date_to": "2026-01-31T23:59:59",
+                        },
+                    )
+                )
 
                 assert "Master" in result
                 assert "surfaced on their own" not in result
@@ -552,19 +625,28 @@ class TestExplicitFilterInvoluntarySuppression:
     def test_resonant_still_returned_with_filter(self, tmp_path: Path) -> None:
         """resonant persons are still returned when explicit filter is used."""
         rs = RelationshipStore(tmp_path / "rs_rs.json")
-        rs.update("Master", {"name": "Master", "last_interaction": "2026-01-10T10:00:00+00:00"})
+        rs.update(
+            "Master",
+            {"name": "Master", "last_interaction": "2026-01-10T10:00:00+00:00"},
+        )
 
         import ego_mcp._server_surface_memory as mem_mod
         from ego_mcp.config import EgoConfig
 
         config = EgoConfig(
-            embedding_provider="gemini", embedding_model="gemini-embedding-001",
-            api_key="test-key", data_dir=tmp_path, companion_name="Master",
-            workspace_dir=None, timezone="UTC",
+            embedding_provider="gemini",
+            embedding_model="gemini-embedding-001",
+            api_key="test-key",
+            data_dir=tmp_path,
+            companion_name="Master",
+            workspace_dir=None,
+            timezone="UTC",
         )
 
         normal_result = _make_result(
-            memory=_make_memory(content="normal memory", involved_person_ids=["Master"]),
+            memory=_make_memory(
+                content="normal memory", involved_person_ids=["Master"]
+            ),
             score=0.1,
         )
         mock_memory = MagicMock()
@@ -583,38 +665,57 @@ class TestExplicitFilterInvoluntarySuppression:
 
         with mock.patch.object(mem_mod, "get_notion_store", return_value=mock_notion):
             mock_rel_store = MagicMock()
-            with mock.patch.object(mem_mod, "_relationship_store", return_value=mock_rel_store):
+            with mock.patch.object(
+                mem_mod, "_relationship_store", return_value=mock_rel_store
+            ):
+
                 def fake_resolve(pid: str) -> str | None:
                     real = rs.resolve_person(pid)
                     return real if real is not None else pid
-                mock_rel_store.resolve_person.side_effect = fake_resolve
-                mock_rel_store.get.side_effect = lambda pid: rs.get(pid) if pid in rs._data else None
 
-                result = asyncio.run(mem_mod._handle_recall(
-                    cast(Any, config),
-                    mock_memory,
-                    {"context": "test", "n_results": 3, "category_filter": "work"},
-                ))
+                mock_rel_store.resolve_person.side_effect = fake_resolve
+                mock_rel_store.get.side_effect = lambda pid: (
+                    rs.get(pid) if pid in rs._data else None
+                )
+
+                result = asyncio.run(
+                    mem_mod._handle_recall(
+                        cast(Any, config),
+                        mock_memory,
+                        {"context": "test", "n_results": 3, "category_filter": "work"},
+                    )
+                )
 
                 assert "Master" in result
 
     def test_involuntary_returned_without_filter(self, tmp_path: Path) -> None:
         """Without explicit filter, involuntary persons are returned."""
         rs = RelationshipStore(tmp_path / "rs_ir.json")
-        rs.update("Master", {"name": "Master", "last_interaction": "2026-01-10T10:00:00+00:00"})
-        rs.update("Alice", {"name": "Alice", "last_interaction": "2025-06-01T10:00:00+00:00"})
+        rs.update(
+            "Master",
+            {"name": "Master", "last_interaction": "2026-01-10T10:00:00+00:00"},
+        )
+        rs.update(
+            "Alice", {"name": "Alice", "last_interaction": "2025-06-01T10:00:00+00:00"}
+        )
 
         import ego_mcp._server_surface_memory as mem_mod
         from ego_mcp.config import EgoConfig
 
         config = EgoConfig(
-            embedding_provider="gemini", embedding_model="gemini-embedding-001",
-            api_key="test-key", data_dir=tmp_path, companion_name="Master",
-            workspace_dir=None, timezone="UTC",
+            embedding_provider="gemini",
+            embedding_model="gemini-embedding-001",
+            api_key="test-key",
+            data_dir=tmp_path,
+            companion_name="Master",
+            workspace_dir=None,
+            timezone="UTC",
         )
 
         normal_result = _make_result(
-            memory=_make_memory(content="normal memory", involved_person_ids=["Master"]),
+            memory=_make_memory(
+                content="normal memory", involved_person_ids=["Master"]
+            ),
             score=0.1,
         )
         mock_memory = MagicMock()
@@ -633,18 +734,26 @@ class TestExplicitFilterInvoluntarySuppression:
 
         with mock.patch.object(mem_mod, "get_notion_store", return_value=mock_notion):
             mock_rel_store = MagicMock()
-            with mock.patch.object(mem_mod, "_relationship_store", return_value=mock_rel_store):
+            with mock.patch.object(
+                mem_mod, "_relationship_store", return_value=mock_rel_store
+            ):
+
                 def fake_resolve(pid: str) -> str | None:
                     real = rs.resolve_person(pid)
                     return real if real is not None else pid
-                mock_rel_store.resolve_person.side_effect = fake_resolve
-                mock_rel_store.get.side_effect = lambda pid: rs.get(pid) if pid in rs._data else None
 
-                result = asyncio.run(mem_mod._handle_recall(
-                    cast(Any, config),
-                    mock_memory,
-                    {"context": "test", "n_results": 3},
-                ))
+                mock_rel_store.resolve_person.side_effect = fake_resolve
+                mock_rel_store.get.side_effect = lambda pid: (
+                    rs.get(pid) if pid in rs._data else None
+                )
+
+                result = asyncio.run(
+                    mem_mod._handle_recall(
+                        cast(Any, config),
+                        mock_memory,
+                        {"context": "test", "n_results": 3},
+                    )
+                )
 
                 assert "Master" in result
                 assert "Alice" in result
@@ -660,19 +769,29 @@ class TestRecallExploreMode:
     """Tests for recall with mode=explore."""
 
     def test_handle_recall_explore_returns_neighborhood(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         import ego_mcp._server_surface_memory as mem_mod
 
         notion_store = NotionStore(tmp_path / "notions.json")
-        notion_store.save(Notion(
-            id="notion_aaa", label="Alpha", confidence=0.8,
-            related_notion_ids=["notion_bbb"],
-        ))
-        notion_store.save(Notion(
-            id="notion_bbb", label="Beta", confidence=0.7,
-            related_notion_ids=["notion_aaa"],
-        ))
+        notion_store.save(
+            Notion(
+                id="notion_aaa",
+                label="Alpha",
+                confidence=0.8,
+                related_notion_ids=["notion_bbb"],
+            )
+        )
+        notion_store.save(
+            Notion(
+                id="notion_bbb",
+                label="Beta",
+                confidence=0.7,
+                related_notion_ids=["notion_aaa"],
+            )
+        )
         monkeypatch.setattr(mem_mod, "get_notion_store", lambda: notion_store)
         # Avoid leaking explore metadata into the process-wide ContextVar.
         monkeypatch.setattr(mem_mod, "update_tool_metadata", lambda **kw: None)
@@ -680,10 +799,13 @@ class TestRecallExploreMode:
         mock_memory = MagicMock()
         config = MagicMock()
 
-        result = asyncio.run(mem_mod._handle_recall(
-            config, mock_memory,
-            {"mode": "explore", "seed": "notion_aaa", "depth": 1},
-        ))
+        result = asyncio.run(
+            mem_mod._handle_recall(
+                config,
+                mock_memory,
+                {"mode": "explore", "seed": "notion_aaa", "depth": 1},
+            )
+        )
         assert "Exploring from" in result
         assert '"Alpha"' in result
         assert '"Beta"' in result
@@ -691,60 +813,86 @@ class TestRecallExploreMode:
     def test_handle_recall_explore_missing_seed(self) -> None:
         import ego_mcp._server_surface_memory as mem_mod
 
-        result = asyncio.run(mem_mod._handle_recall(
-            MagicMock(), MagicMock(),
-            {"mode": "explore"},
-        ))
+        result = asyncio.run(
+            mem_mod._handle_recall(
+                MagicMock(),
+                MagicMock(),
+                {"mode": "explore"},
+            )
+        )
         assert "seed is required" in result
 
     def test_handle_recall_explore_unknown_seed(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         import ego_mcp._server_surface_memory as mem_mod
 
         notion_store = NotionStore(tmp_path / "notions.json")
         monkeypatch.setattr(mem_mod, "get_notion_store", lambda: notion_store)
 
-        result = asyncio.run(mem_mod._handle_recall(
-            MagicMock(), MagicMock(),
-            {"mode": "explore", "seed": "notion_nonexistent"},
-        ))
+        result = asyncio.run(
+            mem_mod._handle_recall(
+                MagicMock(),
+                MagicMock(),
+                {"mode": "explore", "seed": "notion_nonexistent"},
+            )
+        )
         assert "Seed not found" in result
 
     def test_handle_recall_search_missing_context(self) -> None:
         import ego_mcp._server_surface_memory as mem_mod
 
-        result = asyncio.run(mem_mod._handle_recall(
-            MagicMock(), MagicMock(),
-            {"mode": "search"},
-        ))
+        result = asyncio.run(
+            mem_mod._handle_recall(
+                MagicMock(),
+                MagicMock(),
+                {"mode": "search"},
+            )
+        )
         assert "context is required" in result
 
     def test_handle_recall_no_mode_no_context(self) -> None:
         import ego_mcp._server_surface_memory as mem_mod
 
-        result = asyncio.run(mem_mod._handle_recall(
-            MagicMock(), MagicMock(), {},
-        ))
+        result = asyncio.run(
+            mem_mod._handle_recall(
+                MagicMock(),
+                MagicMock(),
+                {},
+            )
+        )
         assert "context is required" in result
 
     def test_handle_recall_explore_tool_context(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         import ego_mcp._server_surface_memory as mem_mod
 
         notion_store = NotionStore(tmp_path / "notions.json")
-        notion_store.save(Notion(
-            id="notion_ctx", label="Context", confidence=0.5,
-        ))
+        notion_store.save(
+            Notion(
+                id="notion_ctx",
+                label="Context",
+                confidence=0.5,
+            )
+        )
         monkeypatch.setattr(mem_mod, "get_notion_store", lambda: notion_store)
-        monkeypatch.setattr(mem_mod, "update_tool_metadata", lambda **kw: None)
+        ctx: dict[str, Any] = {}
+        monkeypatch.setattr(
+            mem_mod, "update_tool_metadata", lambda **kw: ctx.update(kw)
+        )
 
-        asyncio.run(mem_mod._handle_recall(
-            MagicMock(), MagicMock(),
-            {"mode": "explore", "seed": "notion_ctx"},
-        ))
-        ctx = mem_mod.pop_tool_context("recall")
+        asyncio.run(
+            mem_mod._handle_recall(
+                MagicMock(),
+                MagicMock(),
+                {"mode": "explore", "seed": "notion_ctx"},
+            )
+        )
         assert ctx.get("mode") == "explore"
         assert ctx.get("seed_id") == "notion_ctx"
         assert isinstance(ctx.get("node_count"), int)

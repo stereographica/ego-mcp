@@ -137,18 +137,6 @@ class MemorySearchResult:
     is_proust: bool = False
 
 
-@dataclass
-class DesireState:
-    """State of a single desire."""
-
-    name: str = ""
-    level: float = 0.0
-    last_satisfied: str = ""
-    satisfaction_quality: float = 0.5
-    is_emergent: bool = False
-    created: str = ""
-
-
 class TextMetaField(TypedDict):
     """Free-form text metadata."""
 

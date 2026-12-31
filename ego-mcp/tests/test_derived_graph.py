@@ -155,7 +155,9 @@ def test_graph_empty_snapshot() -> None:
         ("m0", "m6", 6, True),
     ],
 )
-def test_has_path_within_hop_limit(a: str, b: str, max_hops: int, expected: bool) -> None:
+def test_has_path_within_hop_limit(
+    a: str, b: str, max_hops: int, expected: bool
+) -> None:
     graph = build_memory_graph(_chain(7))
     assert has_path_within(graph, a, b, max_hops) is expected
 

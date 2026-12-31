@@ -59,6 +59,29 @@ def parse_iso(value: object) -> datetime | None:
     return parsed
 
 
+def parse_local(value: object) -> datetime | None:
+    """Like :func:`parse_iso`, converted to the app timezone for its date."""
+    parsed = parse_iso(value)
+    return localize(parsed) if parsed is not None else None
+
+
+def parse_like(value: object, reference: datetime) -> datetime | None:
+    """Parse an ISO 8601 string so that it can be compared with ``reference``.
+
+    A naive timestamp takes the timezone of ``reference``, and an aware one
+    loses its timezone when ``reference`` is naive.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or reference.tzinfo is None:
+        return parsed.replace(tzinfo=reference.tzinfo)
+    return parsed
+
+
 def sort_key(value: object) -> float:
     """Order timestamps by the moment they name; unreadable ones come first."""
     parsed = parse_iso(value)

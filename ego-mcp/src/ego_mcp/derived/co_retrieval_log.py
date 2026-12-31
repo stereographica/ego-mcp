@@ -38,7 +38,11 @@ def append_co_retrieval(
     """Append one recall's returned ids. Silently does nothing on failure."""
     global _append_counter
 
-    ids = [memory_id for memory_id in memory_ids if isinstance(memory_id, str) and memory_id]
+    ids = [
+        memory_id
+        for memory_id in memory_ids
+        if isinstance(memory_id, str) and memory_id
+    ]
     if len(ids) < 2:
         return
 

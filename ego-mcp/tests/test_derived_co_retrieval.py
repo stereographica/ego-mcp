@@ -61,9 +61,9 @@ def _snapshot(
     )
 
 
-def _recalls(ids: list[str], times: int, *, age_days: int = 0) -> list[
-    tuple[datetime, list[str]]
-]:
+def _recalls(
+    ids: list[str], times: int, *, age_days: int = 0
+) -> list[tuple[datetime, list[str]]]:
     at = NOW - timedelta(days=age_days)
     return [(at, list(ids)) for _ in range(times)]
 
@@ -193,18 +193,14 @@ def test_close_pairs_are_dropped_when_both_embeddings_exist() -> None:
     memories = [_memory("a"), _memory("b")]
     shared = _unit(4, 0)
     embeddings = {"a": shared, "b": shared.copy()}
-    items = _items(
-        _snapshot(memories, _recalls(["a", "b"], 3), embeddings=embeddings)
-    )
+    items = _items(_snapshot(memories, _recalls(["a", "b"], 3), embeddings=embeddings))
     assert items == []
 
 
 def test_distant_pairs_carry_their_distance() -> None:
     memories = [_memory("a"), _memory("b")]
     embeddings = {"a": _unit(4, 0), "b": _unit(4, 1)}
-    items = _items(
-        _snapshot(memories, _recalls(["a", "b"], 3), embeddings=embeddings)
-    )
+    items = _items(_snapshot(memories, _recalls(["a", "b"], 3), embeddings=embeddings))
     assert len(items) == 1
     assert items[0]["distance"] == 1.0
 
@@ -212,9 +208,7 @@ def test_distant_pairs_carry_their_distance() -> None:
 def test_distance_condition_is_skipped_when_an_embedding_is_missing() -> None:
     memories = [_memory("a"), _memory("b")]
     embeddings = {"a": _unit(4, 0)}
-    items = _items(
-        _snapshot(memories, _recalls(["a", "b"], 3), embeddings=embeddings)
-    )
+    items = _items(_snapshot(memories, _recalls(["a", "b"], 3), embeddings=embeddings))
     assert len(items) == 1
     assert items[0]["distance"] is None
 

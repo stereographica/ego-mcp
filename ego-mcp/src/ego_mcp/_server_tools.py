@@ -98,23 +98,17 @@ SURFACE_TOOLS: list[Tool] = [
                         {"type": "string"},
                         {"type": "array", "items": {"type": "string"}},
                     ],
-                    "description": (
-                        "Person name(s) sharing this memory."
-                    ),
+                    "description": ("Person name(s) sharing this memory."),
                 },
                 "related_memories": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": (
-                        "Existing memory IDs to bundle with this memory."
-                    ),
+                    "description": ("Existing memory IDs to bundle with this memory."),
                 },
                 "private": {
                     "type": "boolean",
                     "default": False,
-                    "description": (
-                        "Keep this memory internal."
-                    ),
+                    "description": ("Keep this memory internal."),
                 },
                 "satisfies": {
                     "type": "array",
@@ -292,8 +286,13 @@ BACKEND_TOOLS: list[Tool] = [
                 "action": {
                     "type": "string",
                     "enum": [
-                        "list", "merge", "relabel", "delete",
-                        "add_meta", "update_meta", "remove_meta",
+                        "list",
+                        "merge",
+                        "relabel",
+                        "delete",
+                        "add_meta",
+                        "update_meta",
+                        "remove_meta",
                     ],
                 },
                 "notion_id": {"type": "string", "description": "Notion ID."},

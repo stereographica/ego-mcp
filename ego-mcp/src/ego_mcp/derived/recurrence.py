@@ -106,17 +106,6 @@ def _score(memory: Memory) -> float:
     return score
 
 
-def _local_datetime(memory: Memory) -> datetime | None:
-    """Return the memory timestamp in the app timezone, or ``None``."""
-    if not isinstance(memory.timestamp, str) or not memory.timestamp:
-        return None
-    try:
-        parsed = datetime.fromisoformat(memory.timestamp)
-    except ValueError:
-        return None
-    return timezone_utils.localize(parsed)
-
-
 class RecurrenceLens:
     """Calendar echoes for today and the coming week."""
 
@@ -132,7 +121,7 @@ class RecurrenceLens:
         for memory in snapshot.memories:
             if not memory.id:
                 continue
-            moment = _local_datetime(memory)
+            moment = timezone_utils.parse_local(memory.timestamp)
             if moment is None:
                 continue
             if not _eligible(memory, now):

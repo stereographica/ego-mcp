@@ -18,7 +18,6 @@ from ego_mcp.desire_catalog import (
 from ego_mcp.desire_satisfaction import (
     SignalEmbeddingCache,
     _compute_fingerprint,
-    _cosine_similarity,
     infer_desire_satisfaction,
 )
 
@@ -48,20 +47,6 @@ def _make_catalog(
             satisfied_ttl_hours=4.0,
         ),
     )
-
-
-class TestCosineSimilarity:
-    def test_identical_vectors(self) -> None:
-        assert _cosine_similarity([1.0, 0.0], [1.0, 0.0]) == pytest.approx(1.0)
-
-    def test_orthogonal_vectors(self) -> None:
-        assert _cosine_similarity([1.0, 0.0], [0.0, 1.0]) == pytest.approx(0.0)
-
-    def test_zero_vector_returns_zero(self) -> None:
-        assert _cosine_similarity([0.0, 0.0], [1.0, 0.0]) == pytest.approx(0.0)
-
-    def test_negative_correlation(self) -> None:
-        assert _cosine_similarity([1.0, 0.0], [-1.0, 0.0]) == pytest.approx(-1.0)
 
 
 class TestInferDesireSatisfaction:
@@ -150,10 +135,12 @@ class TestInferDesireSatisfaction:
 
     def test_multiple_desires_best_per_desire(self) -> None:
         """Each desire picks the best-matching signal."""
-        catalog = _make_catalog({
-            "da": ["sig_a1", "sig_a2"],
-            "db": ["sig_b"],
-        })
+        catalog = _make_catalog(
+            {
+                "da": ["sig_a1", "sig_a2"],
+                "db": ["sig_b"],
+            }
+        )
 
         def embed(texts: list[str]) -> list[list[float]]:
             # texts: content, sig_a1, sig_a2, sig_b
@@ -248,9 +235,7 @@ class TestSignalEmbeddingCache:
         cache.get(catalog, embed)
         assert call_count == 1
 
-    def test_fingerprint_invalidation_on_catalog_change(
-        self, tmp_path: Path
-    ) -> None:
+    def test_fingerprint_invalidation_on_catalog_change(self, tmp_path: Path) -> None:
         """Changing catalog signals should invalidate the cache."""
         cache_path = tmp_path / "cache.json"
         catalog_v1 = _make_catalog({"d1": ["signal_a"]})

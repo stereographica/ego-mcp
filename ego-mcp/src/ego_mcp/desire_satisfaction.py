@@ -11,23 +11,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import math
 from collections.abc import Callable
 from pathlib import Path
 
+from ego_mcp._memory_scoring import cosine_similarity
 from ego_mcp.desire_catalog import DesireCatalog
 
 logger = logging.getLogger(__name__)
-
-
-def _cosine_similarity(a: list[float], b: list[float]) -> float:
-    """Cosine similarity between two vectors."""
-    dot = sum(x * y for x, y in zip(a, b))
-    norm_a = math.sqrt(sum(x * x for x in a))
-    norm_b = math.sqrt(sum(x * x for x in b))
-    if norm_a == 0.0 or norm_b == 0.0:
-        return 0.0
-    return dot / (norm_a * norm_b)
 
 
 _SIMILARITY_THRESHOLD = 0.6
@@ -160,7 +150,7 @@ def infer_desire_satisfaction(
 
     best_per_desire: dict[str, float] = {}
     for i, (desire_id, _) in enumerate(desire_signals):
-        sim = _cosine_similarity(content_embedding, signal_embeddings[i])
+        sim = cosine_similarity(content_embedding, signal_embeddings[i])
         if sim > best_per_desire.get(desire_id, 0.0):
             best_per_desire[desire_id] = sim
 

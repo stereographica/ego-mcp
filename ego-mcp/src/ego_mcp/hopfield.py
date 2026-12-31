@@ -15,7 +15,6 @@ import numpy as np
 # mypy: disable-error-code=import-not-found
 
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -152,10 +151,6 @@ class ModernHopfieldNetwork:
                     )
                 )
         return results
-
-    @property
-    def is_loaded(self) -> bool:
-        return self._state is not None
 
     @property
     def n_memories(self) -> int:

@@ -272,15 +272,6 @@ class DesireCatalog(BaseModel):
     implicit_rules: list[ImplicitRule] = Field(default_factory=list)
     emergent: EmergentDesireConfig
 
-    def legacy_desires(self) -> dict[str, dict[str, float | int]]:
-        return {
-            desire_id: {
-                "satisfaction_hours": desire.satisfaction_hours,
-                "level": desire.maslow_level,
-            }
-            for desire_id, desire in self.fixed_desires.items()
-        }
-
     def template_map(self) -> dict[str, dict[str, str]]:
         """Return {desire_id: {rising: str, steady: str, settling: str}}."""
         return {
@@ -291,18 +282,6 @@ class DesireCatalog(BaseModel):
             }
             for desire_id, desire in self.fixed_desires.items()
         }
-
-    def sentence_for(self, desire_id: str, direction: str) -> str:
-        """Return the sentence for a desire in a given direction."""
-        desire = self.fixed_desires.get(desire_id)
-        if desire is None:
-            return ""
-        templates = {
-            "rising": desire.sentence.rising,
-            "steady": desire.sentence.steady,
-            "settling": desire.sentence.settling,
-        }
-        return templates.get(direction, desire.sentence.steady)
 
     def tool_implicit_effects(
         self,

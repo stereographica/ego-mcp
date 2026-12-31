@@ -11,6 +11,7 @@ ego-mcp / dashboard のリリース履歴。
 - ego-mcp: 「半減期」と定めている減衰を定義どおりに計算 — 問いの salience(重要度 × 14 日)と現在の関心(12 時間)が `exp(-t/h)` で計算され、実際には約 0.69 倍の期間で半減していた。問いが Active / Fading に留まる期間は従来の約 1.44 倍になる
 - ego-mcp: `remember` が保存できない値を拒否するよう変更 — 未知の `emotion` / `secondary` / `category` と範囲外の `intensity` / `valence` / `arousal` は、許容値を示すエラーになる(従来は黙って `neutral` / `daily` に置き換えるか、そのまま保存)
 - ego-mcp: 重みがなかった感情に想起ブースト(18 種)と衝動(16 種)を割り当て。`neutral` / `calm` / `peaceful` は意図的に衝動なし
+- ego-mcp: 内部構造を整理(応答と保存データは変わらない)— サーバの状態を `ServerRuntime` にまとめ、使われていないコードを削除し、長い処理を分割。応答に添える行の生成に失敗したときは、黙って省かずログに警告を残す
 
 ### Removed
 - ego-mcp: ChromaDB を読み込めないときの代替ストア `local_chromadb` を削除 — メモリ上にしか保存せず、終了時に記憶が消えていた。読み込めない場合は理由を示して起動を中止する

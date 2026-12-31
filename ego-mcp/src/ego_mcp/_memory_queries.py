@@ -104,7 +104,6 @@ def _collect_involuntary_persons(
     return persons
 
 
-
 def _max_link_confidence(memory: Memory) -> float:
     return max((link.confidence for link in memory.linked_ids), default=0.0)
 
@@ -264,7 +263,9 @@ async def _query_semantic_results(
     batches = (
         [{}]
         if allowed_ids is None
-        else [{"ids": list(batch)} for batch in batched(allowed_ids, _MAX_IDS_PER_QUERY)]
+        else [
+            {"ids": list(batch)} for batch in batched(allowed_ids, _MAX_IDS_PER_QUERY)
+        ]
     )
     results: list[MemorySearchResult] = []
     for batch in batches:
@@ -363,6 +364,61 @@ async def _apply_spreading_activation(
     return expanded[:n_results]
 
 
+def _lexical_hits(
+    store: MemoryStore, query: str, n_results: int, allowed_ids: list[str] | None
+) -> list[str]:
+    """Return the ids BM25 finds for ``query``, best first; ``[]`` without an index."""
+    lexical = getattr(store, "lexical", None)
+    if lexical is None:
+        return []
+    limit = n_results
+    if allowed_ids is not None:
+        limit = int(store._ensure_connected().count())
+    try:
+        hits = lexical.search(query, limit=limit)
+    except Exception as exc:
+        logger.warning(
+            "Lexical search failed, continuing with semantic-only results: %s", exc
+        )
+        return []
+    if allowed_ids is not None:
+        allowed = set(allowed_ids)
+        hits = [memory_id for memory_id in hits if memory_id in allowed]
+    return list(hits[:n_results])
+
+
+def _fuse_rankings(
+    semantic: dict[str, tuple[Memory, float]],
+    lexical_only: dict[str, Memory],
+    lexical_ids: list[str],
+) -> list[MemorySearchResult]:
+    """Blend the semantic and lexical rankings with Reciprocal Rank Fusion.
+
+    ``semantic`` maps each id to its memory and distance, nearest first.
+    """
+    semantic_rank = {memory_id: rank for rank, memory_id in enumerate(semantic)}
+    lexical_rank = {memory_id: rank for rank, memory_id in enumerate(lexical_ids)}
+    scale = 2.0 / (_RRF_K + 1)
+
+    def fused_distance(memory_id: str) -> float:
+        ranks = (semantic_rank.get(memory_id), lexical_rank.get(memory_id))
+        rrf = sum(1.0 / (_RRF_K + rank + 1) for rank in ranks if rank is not None)
+        return 1.0 - rrf / scale
+
+    fused: list[MemorySearchResult] = []
+    for memory_id, (memory, distance) in semantic.items():
+        # Fusion may only pull a semantic candidate closer, never push it away:
+        # rank-only scores floor at 0.5 for a hit on a single list, so with a
+        # small n_results (1 for the duplicate check of save_with_auto_link) an
+        # unrelated lexical hit could otherwise evict a true near-duplicate.
+        result = _scored_result(memory, min(fused_distance(memory_id), distance))
+        result.distance = distance
+        fused.append(result)
+    for memory_id, memory in lexical_only.items():
+        fused.append(_scored_result(memory, fused_distance(memory_id)))
+    return fused
+
+
 async def search(
     store: MemoryStore,
     query: str,
@@ -404,97 +460,110 @@ async def search(
         include=["documents", "metadatas", "distances"],
         **({} if allowed_ids is None else {"ids": allowed_ids}),
     )
+    semantic = {
+        memory_id: (memory_from_chromadb(memory_id, document, metadata), float(dist))
+        for memory_id, document, metadata, dist in zip(
+            raw["ids"][0],
+            raw["documents"][0],
+            raw["metadatas"][0],
+            raw["distances"][0],
+        )
+    }
 
-    ids = raw.get("ids", [[]])[0]
-    docs = raw.get("documents", [[]])[0]
-    metas = raw.get("metadatas", [[]])[0]
-    distances = raw.get("distances", [[]])[0]
+    lexical_ids = _lexical_hits(store, query, n_results, allowed_ids)
+    if lexical_ids:
+        missing = [memory_id for memory_id in lexical_ids if memory_id not in semantic]
+        found: dict[str, Memory] = {}
+        if missing:
+            rows = collection.get(ids=missing, include=["documents", "metadatas"])
+            found = {
+                memory_id: memory_from_chromadb(memory_id, document, metadata)
+                for memory_id, document, metadata in zip(
+                    rows["ids"], rows["documents"], rows["metadatas"]
+                )
+            }
+        # get() answers in storage order; the tie-break is the lexical rank.
+        lexical_only = {mid: found[mid] for mid in missing if mid in found}
+        results = _fuse_rankings(semantic, lexical_only, lexical_ids)
+    else:
+        results = [_scored_result(memory, dist) for memory, dist in semantic.values()]
+    results.sort(key=lambda result: result.score)
+    return results[:n_results]
 
-    semantic_memories: dict[str, Memory] = {}
-    semantic_distance: dict[str, float] = {}
-    semantic_rank: dict[str, int] = {}
-    for rank, (mid, doc, meta, dist) in enumerate(zip(ids, docs, metas, distances)):
-        semantic_memories[mid] = memory_from_chromadb(mid, doc, meta)
-        semantic_distance[mid] = float(dist)
-        semantic_rank[mid] = rank
 
-    lexical_ids: list[str] = []
-    lexical = getattr(store, "lexical", None)
-    if lexical is not None:
-        try:
-            if allowed_ids is None:
-                lexical_ids = lexical.search(query, limit=n_results)
-            else:
-                allowed = set(allowed_ids)
-                hits = lexical.search(query, limit=int(collection.count()))
-                lexical_ids = [mid for mid in hits if mid in allowed][:n_results]
-        except Exception as exc:
-            logger.warning(
-                "Lexical search failed, continuing with semantic-only results: %s",
-                exc,
-            )
-            lexical_ids = []
+def _hopfield_scores(
+    store: MemoryStore, context: str, pool: list[MemorySearchResult]
+) -> dict[str, float]:
+    """Let the candidates settle on ``context``; the score of each, best first."""
+    contents = {result.memory.id: result.memory.content for result in pool}
+    rows = store._ensure_connected().get(ids=list(contents), include=["embeddings"])
+    embeddings = rows.get("embeddings")
+    # ChromaDB returns a numpy array, whose truth value is an error.
+    if embeddings is None or len(embeddings) == 0:
+        return {}
+    # get() answers in storage order, not in the order of the ids asked for.
+    ids = list(rows["ids"])
+    store._hopfield.store(embeddings, ids, [contents[memory_id] for memory_id in ids])
+    query_embeddings = store._embedding_fn([context])
+    if query_embeddings is None or len(query_embeddings) == 0:
+        return {}
+    _, similarities = store._hopfield.retrieve(query_embeddings[0])
+    if not similarities:
+        return {}
+    return {
+        recalled.memory_id: recalled.hopfield_score
+        for recalled in store._hopfield.recall_results(similarities, k=len(ids))
+    }
 
-    if not lexical_ids:
-        # No lexical index / unavailable / no hits for this query: identical
-        # to the pre-hybrid semantic-only behavior.
-        semantic_only_results: list[MemorySearchResult] = [
-            _scored_result(semantic_memories[mid], semantic_distance[mid])
-            for mid in ids
-        ]
-        semantic_only_results.sort(key=lambda r: r.score)
-        return semantic_only_results[:n_results]
 
-    lexical_rank = {mid: rank for rank, mid in enumerate(lexical_ids)}
-    lexical_only_ids = [mid for mid in lexical_ids if mid not in semantic_memories]
+def _blend_hopfield(
+    pool: list[MemorySearchResult], scores: dict[str, float]
+) -> list[MemorySearchResult]:
+    by_id = {result.memory.id: result for result in pool}
+    blended = [
+        MemorySearchResult(
+            memory=by_id[memory_id].memory,
+            distance=by_id[memory_id].distance,
+            score=by_id[memory_id].score * 0.6 + (1.0 - score) * 0.4,
+            decay=by_id[memory_id].decay,
+        )
+        for memory_id, score in scores.items()
+        if memory_id in by_id
+    ]
+    blended.sort(key=lambda result: result.score)
+    return blended
 
-    lexical_only_memories: dict[str, Memory] = {}
-    if lexical_only_ids:
-        try:
-            fetched = collection.get(
-                ids=lexical_only_ids, include=["documents", "metadatas"]
-            )
-            for f_id, f_doc, f_meta in zip(
-                fetched.get("ids", []),
-                fetched.get("documents", []),
-                fetched.get("metadatas", []),
-            ):
-                lexical_only_memories[f_id] = memory_from_chromadb(f_id, f_doc, f_meta)
-        except Exception as exc:
-            logger.warning("Failed to fetch lexical-only candidates: %s", exc)
 
-    scale = 2.0 / (_RRF_K + 1)
-    search_results: list[MemorySearchResult] = []
-    for mid in [*ids, *lexical_only_ids]:
-        memory = semantic_memories.get(mid) or lexical_only_memories.get(mid)
-        if memory is None:
-            continue
-        rrf = 0.0
-        if mid in semantic_rank:
-            rrf += 1.0 / (_RRF_K + semantic_rank[mid] + 1)
-        if mid in lexical_rank:
-            rrf += 1.0 / (_RRF_K + lexical_rank[mid] + 1)
-        pseudo_distance = 1.0 - rrf / scale
-        if mid in semantic_distance:
-            # RRF's rank-only fusion can only ever *help* a semantic
-            # candidate relative to its true distance (e.g. lexical
-            # corroboration pulling a keyword match above its raw rank).
-            # It must never make a candidate look worse than its actual
-            # semantic distance, or a small fetch_n (e.g. n_results=1 for
-            # save_with_auto_link's dedup check) can let an unrelated
-            # lexical-only hit tie with -- and evict -- a true near-duplicate
-            # whose real distance is far superior to the RRF quantization
-            # floor (see _RRF_K quantization: any single-list rank-0 member
-            # floors at pseudo_distance=0.5 regardless of how close it truly
-            # is semantically).
-            pseudo_distance = min(pseudo_distance, semantic_distance[mid])
-        result = _scored_result(memory, pseudo_distance)
-        if mid in semantic_distance:
-            result.distance = semantic_distance[mid]
-        search_results.append(result)
+def _pick_proust(
+    dormant: list[MemorySearchResult],
+    results: list[MemorySearchResult],
+    scores: dict[str, float],
+) -> MemorySearchResult | None:
+    """The dormant memory closest to the context that is not shown already."""
+    shown = {result.memory.id for result in results}
+    unseen = [result for result in dormant if result.memory.id not in shown]
+    if not unseen:
+        return None
+    closest = max(unseen, key=lambda result: scores.get(result.memory.id, 0.0))
+    return MemorySearchResult(
+        memory=closest.memory,
+        distance=closest.distance,
+        score=closest.score,
+        decay=closest.decay,
+        is_proust=True,
+    )
 
-    search_results.sort(key=lambda r: r.score)
-    return search_results[:n_results]
+
+def _resonant_person_ids(
+    results: list[MemorySearchResult], relationships: RelationshipStore
+) -> set[str]:
+    """Canonical ids of the people in the voluntary results."""
+    return {
+        relationships.resolve_person(person_id) or person_id
+        for result in results
+        if not result.is_proust
+        for person_id in result.memory.involved_person_ids
+    }
 
 
 async def recall(
@@ -511,15 +580,15 @@ async def recall(
     relationship_store: RelationshipStore | None = None,
     access_mood: str = "",
 ) -> list[MemorySearchResult]:
-    """Recall memories using semantic search + Hopfield hybrid."""
+    """Recall memories using semantic search + Hopfield hybrid.
+
+    Naming an emotion, a category or a date is a precise question: it gets a
+    plain search, with nothing involuntary mixed in.
+    """
     store._last_recall_metadata = {}
-    collection = store._ensure_connected()
-    if collection.count() == 0:
+    if store._ensure_connected().count() == 0:
         return []
 
-    conditions = RecallFilter(
-        valence_range=valence_range, arousal_range=arousal_range
-    )
     explicit_filters = bool(emotion_filter or category_filter or date_from or date_to)
     if explicit_filters:
         results = await search(
@@ -535,16 +604,10 @@ async def recall(
         )
         if results:
             await _increment_access_metadata(store, results, access_mood=access_mood)
-        store._last_recall_metadata = {
-            "fuzzy_recall_count": sum(1 for result in results if result.decay < 0.5),
-            "proust_triggered": False,
-            "proust_memory_id": None,
-            "proust_memory_decay": None,
-            "involuntary_person_count": 0,
-            "involuntary_person_ids": [],
-        }
+        store._last_recall_metadata = _recall_metadata(results, [])
         return results
 
+    conditions = RecallFilter(valence_range=valence_range, arousal_range=arousal_range)
     candidates = await search(
         store,
         context,
@@ -554,143 +617,55 @@ async def recall(
     )
     if not candidates:
         return []
+    dormant = await _sample_dormant_memories(store, context, conditions=conditions)
 
-    dormant_candidates = await _sample_dormant_memories(
-        store,
-        context,
-        conditions=conditions,
-    )
-
-    candidate_pool: list[MemorySearchResult] = []
-    seen_candidate_ids: set[str] = set()
-    for result in [*candidates, *dormant_candidates]:
-        if result.memory.id in seen_candidate_ids:
-            continue
-        seen_candidate_ids.add(result.memory.id)
-        candidate_pool.append(result)
-
-    hopfield_scores: dict[str, float] = {}
-    base_results = candidates[:n_results]
+    pool = list({r.memory.id: r for r in [*dormant, *candidates]}.values())
+    scores: dict[str, float] = {}
     try:
-        candidate_ids = [result.memory.id for result in candidate_pool]
-        embed_results = collection.get(
-            ids=candidate_ids,
-            include=["embeddings"],
-        )
-        embeddings = embed_results.get("embeddings")
-
-        # ChromaDB returns a numpy array, whose truth value is an error.
-        if embeddings is not None and len(embeddings) > 0:
-            # get() answers in storage order, not in the order of the ids asked for.
-            embedded_ids = list(embed_results["ids"])
-            content_by_id = {
-                result.memory.id: result.memory.content for result in candidate_pool
-            }
-            contents = [content_by_id[memory_id] for memory_id in embedded_ids]
-            store._hopfield.store(embeddings, embedded_ids, contents)
-
-            query_embeddings = store._embedding_fn([context])
-            if query_embeddings is not None and len(query_embeddings) > 0:
-                _, similarities = store._hopfield.retrieve(query_embeddings[0])
-
-                if similarities:
-                    hopfield_results = store._hopfield.recall_results(
-                        similarities, k=len(embedded_ids)
-                    )
-                    hopfield_scores = {
-                        result.memory_id: result.hopfield_score for result in hopfield_results
-                    }
-
-                    id_to_semantic = {result.memory.id: result for result in candidate_pool}
-                    merged: list[MemorySearchResult] = []
-                    for hopfield_result in hopfield_results:
-                        semantic_result = id_to_semantic.get(hopfield_result.memory_id)
-                        if semantic_result is None:
-                            continue
-                        blended_score = semantic_result.score * 0.6 + (
-                            1.0 - hopfield_result.hopfield_score
-                        ) * 0.4
-                        merged.append(
-                            MemorySearchResult(
-                                memory=semantic_result.memory,
-                                distance=semantic_result.distance,
-                                score=blended_score,
-                                decay=semantic_result.decay,
-                            )
-                        )
-                    if merged:
-                        merged.sort(key=lambda result: result.score)
-                        base_results = merged[:n_results]
+        scores = _hopfield_scores(store, context, pool)
     except Exception as exc:
         logger.warning("Hopfield recall fallback to semantic-only: %s", exc)
+    results = (_blend_hopfield(pool, scores) or candidates)[:n_results]
+    results = await _apply_spreading_activation(store, results, n_results, conditions)
 
-    base_results = await _apply_spreading_activation(
-        store, base_results, n_results, conditions
-    )
+    if dormant and random.random() < proust_probability:
+        proust = _pick_proust(dormant, results, scores)
+        if proust is not None:
+            results = [*results, proust]
 
-    proust_result: MemorySearchResult | None = None
-    if dormant_candidates and random.random() < proust_probability:
-        ranked_dormant = sorted(
-            dormant_candidates,
-            key=lambda result: hopfield_scores.get(result.memory.id, 0.0),
-            reverse=True,
-        )
-        visible_ids = {result.memory.id for result in base_results}
-        for candidate in ranked_dormant:
-            if candidate.memory.id in visible_ids:
-                continue
-            proust_result = MemorySearchResult(
-                memory=candidate.memory,
-                distance=candidate.distance,
-                score=candidate.score,
-                decay=candidate.decay,
-                is_proust=True,
-            )
-            base_results = [
-                *base_results,
-                proust_result,
-            ]
-            break
-
-    # §3.1 Involuntary person surface — Proust companion
-    # Collected after Hopfield/spreading activation so excluded_person_ids
-    # reflects the final resonant set (not an intermediate candidate pool).
-    involuntary_persons: list[RecalledPerson] = []
+    # §3.1 Involuntary person surface — Proust companion. Drawn after the results
+    # are final, so nobody who is already in them is named a second time.
+    companions: list[RecalledPerson] = []
     if (
-        dormant_candidates
+        dormant
         and relationship_store is not None
         and random.random() < PROUST_PERSON_PROBABILITY
     ):
-        # Collect person_ids from the final resonant results (excluding Proust)
-        # and canonicalize via resolve_person to prevent alias fragmentation.
-        resonant_pids: set[str] = set()
-        for result in base_results:
-            if result.is_proust:
-                continue
-            for pid in result.memory.involved_person_ids:
-                resolved = relationship_store.resolve_person(pid)
-                resonant_pids.add(resolved if resolved is not None else pid)
-        involuntary_persons = _collect_involuntary_persons(
-            dormant_candidates,
+        companions = _collect_involuntary_persons(
+            dormant,
             relationship_store,
-            excluded_person_ids=resonant_pids,
+            excluded_person_ids=_resonant_person_ids(results, relationship_store),
             max_persons=1,
         )
 
-    if base_results:
-        await _increment_access_metadata(store, base_results, access_mood=access_mood)
-    involuntary_pids = [p.person_id for p in involuntary_persons]
-    store._last_recall_metadata = {
-        "fuzzy_recall_count": sum(1 for result in base_results if result.decay < 0.5),
-        "proust_triggered": proust_result is not None,
-        "proust_memory_id": proust_result.memory.id if proust_result is not None else None,
-        "proust_memory_decay": (
-            proust_result.decay if proust_result is not None else None
-        ),
-        "involuntary_person_count": len(involuntary_persons),
-        "involuntary_person_ids": involuntary_pids,
+    if results:
+        await _increment_access_metadata(store, results, access_mood=access_mood)
+    store._last_recall_metadata = _recall_metadata(results, companions)
+    return results
+
+
+def _recall_metadata(
+    results: list[MemorySearchResult], companions: list[RecalledPerson]
+) -> dict[str, object]:
+    proust = next((result for result in results if result.is_proust), None)
+    return {
+        "fuzzy_recall_count": sum(1 for result in results if result.decay < 0.5),
+        "proust_triggered": proust is not None,
+        "proust_memory_id": proust.memory.id if proust is not None else None,
+        "proust_memory_decay": proust.decay if proust is not None else None,
+        "involuntary_person_count": len(companions),
+        "involuntary_person_ids": [person.person_id for person in companions],
     }
-    return base_results
 
 
 async def list_recent(
@@ -742,7 +717,7 @@ def list_anticipations(
             where={"anticipated_at": {"$ne": ""}},
             include=["documents", "metadatas"],
         )
-    except (KeyError, TypeError, ValueError):
+    except KeyError, TypeError, ValueError:
         results = collection.get(
             limit=total,
             include=["documents", "metadatas"],

@@ -49,7 +49,9 @@ class MigrationRunner:
                 continue
 
             target_version, up = loaded
-            logger.info("Applying migration: %s (target: %s)", migration_name, target_version)
+            logger.info(
+                "Applying migration: %s (target: %s)", migration_name, target_version
+            )
             up(data_dir)
             applied.append(migration_name)
             applied_set.add(migration_name)
@@ -93,7 +95,9 @@ class MigrationRunner:
     ) -> MigrationFunc | None:
         up = getattr(module, "up", None)
         if not callable(up):
-            logger.warning("Skipping migration %s: up(data_dir) is missing", migration_name)
+            logger.warning(
+                "Skipping migration %s: up(data_dir) is missing", migration_name
+            )
             return None
         return cast(MigrationFunc, up)
 
@@ -104,7 +108,7 @@ class MigrationRunner:
         try:
             with open(state_path, encoding="utf-8") as f:
                 payload = json.load(f)
-        except (OSError, ValueError):
+        except OSError, ValueError:
             logger.warning(
                 "Failed to read migration state %s; treating as empty state",
                 state_path,

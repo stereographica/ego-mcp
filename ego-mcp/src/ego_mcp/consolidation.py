@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Sequence
+from itertools import combinations, islice, pairwise
+from typing import TYPE_CHECKING
 
 from ego_mcp import timezone_utils
 from ego_mcp._log_privacy import mark_memory_text
@@ -46,33 +48,8 @@ class ConsolidationStats:
     emotion_links: int = 0
     theme_links: int = 0
     cross_category_links: int = 0
-    notions_created: int = 0
     detected_clusters: tuple[tuple[str, ...], ...] = ()
     merge_candidates: tuple[MergeCandidate, ...] = ()
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "replay_events": self.replay_events,
-            "coactivation_updates": self.coactivation_updates,
-            "link_updates": self.link_updates,
-            "refreshed_memories": self.refreshed_memories,
-            "pruned_links": self.pruned_links,
-            "emotion_links": self.emotion_links,
-            "theme_links": self.theme_links,
-            "cross_category_links": self.cross_category_links,
-            "notions_created": self.notions_created,
-            "detected_clusters": [list(cluster) for cluster in self.detected_clusters],
-            "merge_candidates": [
-                {
-                    "memory_a_id": candidate.memory_a_id,
-                    "memory_b_id": candidate.memory_b_id,
-                    "distance": candidate.distance,
-                    "snippet_a": candidate.snippet_a,
-                    "snippet_b": candidate.snippet_b,
-                }
-                for candidate in self.merge_candidates
-            ],
-        }
 
 
 def _detect_link_clusters(
@@ -142,17 +119,75 @@ def _detect_link_clusters(
             max_iterations,
         )
     excluded = existing_clusters or set()
-    clusters = [sorted(cluster) for cluster in maximal if frozenset(cluster) not in excluded]
+    clusters = [
+        sorted(cluster) for cluster in maximal if frozenset(cluster) not in excluded
+    ]
     clusters.sort()
     return clusters
 
 
+class _Linker:
+    """Links memories in place and remembers which ones have to be written."""
+
+    def __init__(self) -> None:
+        self.changed: dict[str, Memory] = {}
+
+    def link(self, left: Memory, right: Memory, link_type: LinkType) -> bool:
+        return self._note(left, right, link_pair(left, right, link_type))
+
+    def bump(self, left: Memory, right: Memory) -> bool:
+        return self._note(left, right, bump_pair(left, right, delta=0.1))
+
+    def _note(self, left: Memory, right: Memory, changed: bool) -> bool:
+        if changed:
+            self.changed.update({left.id: left, right.id: right})
+        return changed
+
+
+def _feel_alike(left: Memory, right: Memory) -> bool:
+    ours, theirs = left.emotional_trace, right.emotional_trace
+    return (
+        ours.primary == theirs.primary and abs(ours.intensity - theirs.intensity) < 0.2
+    )
+
+
+def _share_theme(left: Memory, right: Memory) -> bool:
+    return len(set(left.tags) & set(right.tags)) >= 2
+
+
+def _merge_candidates(
+    recent: Sequence[Memory],
+    all_memories: Sequence[Memory],
+    neighbors: Mapping[str, Mapping[str, float]],
+    now: datetime,
+    threshold: float,
+) -> Iterator[MergeCandidate]:
+    """Yield each near-duplicate pair of unprotected memories once."""
+    memory_by_id = {memory.id: memory for memory in all_memories}
+    seen: set[frozenset[str]] = set()
+    for memory in recent:
+        if is_protected(memory, now):
+            continue
+        nearest = list(neighbors.get(memory.id, {}).items())[:_MERGE_NEIGHBORS]
+        for other_id, distance in nearest:
+            other = memory_by_id.get(other_id)
+            pair = frozenset({memory.id, other_id})
+            if other is None or distance >= threshold or pair in seen:
+                continue
+            if is_protected(other, now):
+                continue
+            seen.add(pair)
+            yield MergeCandidate(
+                memory_a_id=memory.id,
+                memory_b_id=other_id,
+                distance=distance,
+                snippet_a=mark_memory_text(memory, memory.content[:100]),
+                snippet_b=mark_memory_text(other, other.content[:100]),
+            )
+
+
 class ConsolidationEngine:
     """Replay recent memories and create links between co-occurring ones."""
-
-    def __init__(self, embedding_provider: object | None = None) -> None:
-        # Reserved for swapping replay/association strategy by provider.
-        self._embedding_provider = embedding_provider
 
     @staticmethod
     def _collect_replay_targets(
@@ -190,9 +225,15 @@ class ConsolidationEngine:
 
             left_before = len(left.linked_ids)
             right_before = len(right.linked_ids)
-            left.linked_ids = [link for link in left.linked_ids if link.target_id != right_id]
-            right.linked_ids = [link for link in right.linked_ids if link.target_id != left_id]
-            removed = (left_before - len(left.linked_ids)) + (right_before - len(right.linked_ids))
+            left.linked_ids = [
+                link for link in left.linked_ids if link.target_id != right_id
+            ]
+            right.linked_ids = [
+                link for link in right.linked_ids if link.target_id != left_id
+            ]
+            removed = (left_before - len(left.linked_ids)) + (
+                right_before - len(right.linked_ids)
+            )
             if removed == 0:
                 continue
 
@@ -209,14 +250,6 @@ class ConsolidationEngine:
 
         return pruned_links
 
-    @staticmethod
-    def _iter_pairs(memories: Sequence["Memory"]) -> list[tuple["Memory", "Memory"]]:
-        pairs: list[tuple["Memory", "Memory"]] = []
-        for left_idx, left in enumerate(memories):
-            for right in memories[left_idx + 1 :]:
-                pairs.append((left, right))
-        return pairs
-
     async def run(
         self,
         store: "MemoryStore",
@@ -232,15 +265,14 @@ class ConsolidationEngine:
         Replays temporally adjacent memories and expands links using
         emotional, thematic, and cross-category similarity.
         """
-        effective_window = window if window is not None else window_hours
         now = timezone_utils.now()
-        cutoff = now - timedelta(hours=max(1, effective_window))
+        hours = window if window is not None else window_hours
+        cutoff = now - timedelta(hours=max(1, hours))
         all_memories = await store.list_recent(
             n=max(store.collection_count(), max_replay_events * 2)
         )
         pruned_links = await self._prune_low_confidence_links(store, all_memories)
         recent = self._collect_replay_targets(all_memories, cutoff)
-
         if not recent:
             return ConsolidationStats(
                 replay_events=0,
@@ -248,139 +280,65 @@ class ConsolidationEngine:
                 link_updates=0,
                 refreshed_memories=0,
                 pruned_links=pruned_links,
-                emotion_links=0,
-                theme_links=0,
-                cross_category_links=0,
-                notions_created=0,
-                detected_clusters=(),
-                merge_candidates=(),
             )
 
-        replay_events = 0
-        coactivation_updates = 0
-        link_updates = 0
-        emotion_links = 0
-        theme_links = 0
-        cross_category_links = 0
-        refreshed_ids: set[str] = set()
-        # Links are changed on these objects and written once at the end.
-        changed: dict[str, Memory] = {}
+        # Links are changed on the loaded memories and written once at the end.
+        linker = _Linker()
+        replayed = list(pairwise(recent))[:max_replay_events]
+        replay_links = coactivations = 0
+        for left, right in replayed:
+            replay_links += linker.link(left, right, LinkType.RELATED)
+            coactivations += linker.bump(left, right)
 
-        def link(left: Memory, right: Memory, link_type: LinkType) -> bool:
-            if not link_pair(left, right, link_type):
-                return False
-            changed.update({left.id: left, right.id: right})
-            return True
-
-        if len(recent) >= 2:
-            for idx in range(len(recent) - 1):
-                if replay_events >= max_replay_events:
-                    break
-
-                left = recent[idx]
-                right = recent[idx + 1]
-
-                if link(left, right, LinkType.RELATED):
-                    link_updates += 1
-                if bump_pair(left, right, delta=0.1):
-                    changed.update({left.id: left, right.id: right})
-                    coactivation_updates += 1
-
-                refreshed_ids.add(left.id)
-                refreshed_ids.add(right.id)
-                replay_events += 1
-
-        for left, right in self._iter_pairs(recent):
-            if (
-                left.emotional_trace.primary == right.emotional_trace.primary
-                and abs(left.emotional_trace.intensity - right.emotional_trace.intensity) < 0.2
-            ):
-                if link(left, right, LinkType.SIMILAR):
-                    emotion_links += 1
-                    link_updates += 1
-
-            if len(set(left.tags) & set(right.tags)) >= 2:
-                if link(left, right, LinkType.RELATED):
-                    theme_links += 1
-                    link_updates += 1
+        emotion_links = theme_links = 0
+        for left, right in combinations(recent, 2):
+            if _feel_alike(left, right):
+                emotion_links += linker.link(left, right, LinkType.SIMILAR)
+            if _share_theme(left, right):
+                theme_links += linker.link(left, right, LinkType.RELATED)
 
         neighbors = store.neighbor_distances(
             [memory.id for memory in recent], k=max(_MERGE_NEIGHBORS, len(recent))
         )
-        for left, right in self._iter_pairs(recent):
-            if left.category == right.category:
-                continue
+        cross_category_links = 0
+        for left, right in combinations(recent, 2):
             distance = neighbors.get(left.id, {}).get(right.id)
-            if distance is not None and distance < 0.25:
-                if link(left, right, LinkType.RELATED):
-                    cross_category_links += 1
-                    link_updates += 1
+            if left.category == right.category or distance is None or distance >= 0.25:
+                continue
+            cross_category_links += linker.link(left, right, LinkType.RELATED)
 
-        memory_by_id = {memory.id: memory for memory in all_memories}
-        merge_candidates: list[MergeCandidate] = []
-        seen_pairs: set[tuple[str, str]] = set()
-        for memory in recent:
-            if len(merge_candidates) >= max_merge_candidates:
-                break
-
-            nearest = list(neighbors.get(memory.id, {}).items())[:_MERGE_NEIGHBORS]
-            for other_id, distance in nearest:
-                other = memory_by_id.get(other_id)
-                if other is None or distance >= merge_threshold:
-                    continue
-                if is_protected(memory, now) or is_protected(other, now):
-                    continue
-
-                pair_key = (min(memory.id, other_id), max(memory.id, other_id))
-                if pair_key in seen_pairs:
-                    continue
-
-                seen_pairs.add(pair_key)
-                merge_candidates.append(
-                    MergeCandidate(
-                        memory_a_id=memory.id,
-                        memory_b_id=other_id,
-                        distance=distance,
-                        snippet_a=mark_memory_text(memory, memory.content[:100]),
-                        snippet_b=mark_memory_text(other, other.content[:100]),
-                    )
-                )
-                if len(merge_candidates) >= max_merge_candidates:
-                    break
-
-        refreshed_memories = len(refreshed_ids)
-        if len(recent) == 1:
-            refreshed_memories = 1
-
-        store.save_links(list(changed.values()))
-        detected_clusters = tuple(
-            tuple(cluster)
-            for cluster in _detect_link_clusters(
-                all_memories,
-                existing_clusters=existing_clusters,
+        merge_candidates = tuple(
+            islice(
+                _merge_candidates(
+                    recent, all_memories, neighbors, now, merge_threshold
+                ),
+                max_merge_candidates,
             )
         )
+        store.save_links(list(linker.changed.values()))
 
+        refreshed = {memory.id for pair in replayed for memory in pair}
         return ConsolidationStats(
-            replay_events=replay_events,
-            coactivation_updates=coactivation_updates,
-            link_updates=link_updates,
-            refreshed_memories=refreshed_memories,
+            replay_events=len(replayed),
+            coactivation_updates=coactivations,
+            link_updates=(
+                replay_links + emotion_links + theme_links + cross_category_links
+            ),
+            refreshed_memories=1 if len(recent) == 1 else len(refreshed),
             pruned_links=pruned_links,
             emotion_links=emotion_links,
             theme_links=theme_links,
             cross_category_links=cross_category_links,
-            notions_created=0,
-            detected_clusters=detected_clusters,
-            merge_candidates=tuple(merge_candidates),
+            detected_clusters=tuple(
+                tuple(cluster)
+                for cluster in _detect_link_clusters(
+                    all_memories, existing_clusters=existing_clusters
+                )
+            ),
+            merge_candidates=merge_candidates,
         )
 
     @staticmethod
     def _is_after(timestamp: str, cutoff: datetime) -> bool:
-        try:
-            ts = datetime.fromisoformat(timestamp)
-            if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=timezone_utils.app_timezone())
-            return ts >= cutoff
-        except ValueError:
-            return False
+        ts = timezone_utils.parse_iso(timestamp)
+        return ts is not None and ts >= cutoff

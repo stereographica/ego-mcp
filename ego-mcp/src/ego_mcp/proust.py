@@ -40,9 +40,7 @@ async def find_proust_memory(
     )
 
     # Post-filter: low access count only
-    candidates = [
-        r for r in results if r.memory.access_count <= _MAX_ACCESS_COUNT
-    ]
+    candidates = [r for r in results if r.memory.access_count <= _MAX_ACCESS_COUNT]
 
     if not candidates:
         return None

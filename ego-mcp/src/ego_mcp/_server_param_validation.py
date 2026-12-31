@@ -197,7 +197,11 @@ def _example_call(tool: Tool) -> str:
 
 
 def _example_value(prop_schema: dict[str, Any]) -> str:
-    if "enum" in prop_schema and isinstance(prop_schema["enum"], list) and prop_schema["enum"]:
+    if (
+        "enum" in prop_schema
+        and isinstance(prop_schema["enum"], list)
+        and prop_schema["enum"]
+    ):
         return json.dumps(prop_schema["enum"][0])
     t = prop_schema.get("type")
     if t == "string":

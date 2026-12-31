@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from datetime import datetime
 
 from ego_mcp import timezone_utils
@@ -42,6 +43,14 @@ EMOTION_BOOST_MAP: dict[str, float] = {
 }
 
 
+def cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
+    """Cosine similarity; 0.0 for empty, zero or differently sized vectors."""
+    if len(a) != len(b):
+        return 0.0
+    norm = math.hypot(*a) * math.hypot(*b)
+    return math.sumprod(a, b) / norm if norm else 0.0
+
+
 def calculate_time_decay(
     timestamp: str,
     now: datetime | None = None,
@@ -53,11 +62,8 @@ def calculate_time_decay(
     if now is None:
         now = timezone_utils.now()
 
-    try:
-        memory_time = datetime.fromisoformat(timestamp)
-        if memory_time.tzinfo is None:
-            memory_time = memory_time.replace(tzinfo=timezone_utils.app_timezone())
-    except ValueError:
+    memory_time = timezone_utils.parse_iso(timestamp)
+    if memory_time is None:
         return 1.0
 
     age_seconds = (now - memory_time).total_seconds()

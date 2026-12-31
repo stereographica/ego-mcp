@@ -88,10 +88,8 @@ class LexicalIndex:
                 "USING fts5(memory_id UNINDEXED, content, tokenize='trigram')"
             )
             conn.commit()
-        except Exception as exc:
-            logger.warning(
-                "Lexical index unavailable, disabling BM25 search: %s", exc
-            )
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("Lexical index unavailable, disabling BM25 search: %s", exc)
             self._conn = None
             self.available = False
             return
@@ -103,7 +101,7 @@ class LexicalIndex:
         if self._conn is not None:
             try:
                 self._conn.close()
-            except Exception as exc:
+            except sqlite3.Error as exc:
                 logger.warning("Failed to close lexical index: %s", exc)
             self._conn = None
 
@@ -117,7 +115,7 @@ class LexicalIndex:
                 (memory_id, content),
             )
             self._conn.commit()
-        except Exception as exc:
+        except sqlite3.Error as exc:
             logger.warning(
                 "Failed to index memory %s for lexical search: %s", memory_id, exc
             )
@@ -131,7 +129,7 @@ class LexicalIndex:
                 "DELETE FROM memory_fts WHERE memory_id = ?", (memory_id,)
             )
             self._conn.commit()
-        except Exception as exc:
+        except sqlite3.Error as exc:
             logger.warning(
                 "Failed to remove memory %s from lexical index: %s", memory_id, exc
             )
@@ -143,7 +141,7 @@ class LexicalIndex:
         try:
             row = self._conn.execute("SELECT count(*) FROM memory_fts").fetchone()
             return int(row[0]) if row is not None else 0
-        except Exception as exc:
+        except sqlite3.Error as exc:
             logger.warning("Failed to count lexical index rows: %s", exc)
             return 0
 
@@ -163,7 +161,7 @@ class LexicalIndex:
                     "INSERT INTO memory_fts(memory_id, content) VALUES (?, ?)",
                     list(items),
                 )
-        except Exception as exc:
+        except sqlite3.Error as exc:
             logger.warning("Failed to rebuild lexical index: %s", exc)
 
     def search(self, query: str, limit: int) -> list[str]:
@@ -185,7 +183,7 @@ class LexicalIndex:
                 (match_expr, limit),
             ).fetchall()
             return [str(row[0]) for row in rows]
-        except Exception as exc:
+        except sqlite3.Error as exc:
             # The query can be the text of a private memory, and SQLite quotes parts
             # of it in its messages.
             logger.warning(
