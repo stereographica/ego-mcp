@@ -6,6 +6,7 @@ import logging
 import random
 from dataclasses import dataclass, fields
 from datetime import datetime
+from itertools import batched
 from typing import TYPE_CHECKING, Any
 
 from ego_mcp import timezone_utils
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 _SPREAD_WEIGHT = 0.3
+_MAX_IDS_PER_QUERY = 10_000
 _DORMANT_DECAY_THRESHOLD = 0.3
 PROUST_PROBABILITY = 0.25
 _RRF_K = 60
@@ -258,25 +260,31 @@ async def _query_semantic_results(
     if available == 0:
         return []
 
-    raw = collection.query(
-        query_texts=[query],
-        n_results=min(n_results, available),
-        include=["documents", "metadatas", "distances"],
-        **({} if allowed_ids is None else {"ids": allowed_ids}),
+    # SQLite takes a limited number of ids per statement.
+    batches = (
+        [{}]
+        if allowed_ids is None
+        else [{"ids": list(batch)} for batch in batched(allowed_ids, _MAX_IDS_PER_QUERY)]
     )
-    ids = raw.get("ids", [[]])[0]
-    docs = raw.get("documents", [[]])[0]
-    metas = raw.get("metadatas", [[]])[0]
-    distances = raw.get("distances", [[]])[0]
-
     results: list[MemorySearchResult] = []
-    for memory_id, doc, meta, distance in zip(ids, docs, metas, distances):
-        memory = memory_from_chromadb(memory_id, doc, meta)
-        distance_value = float(distance)
-        if raw_distance_only:
-            results.append(_raw_semantic_result(memory, distance_value))
-        else:
-            results.append(_scored_result(memory, distance_value))
+    for batch in batches:
+        raw = collection.query(
+            query_texts=[query],
+            n_results=min(n_results, len(batch["ids"]) if batch else available),
+            include=["documents", "metadatas", "distances"],
+            **batch,
+        )
+        for memory_id, doc, meta, distance in zip(
+            raw["ids"][0], raw["documents"][0], raw["metadatas"][0], raw["distances"][0]
+        ):
+            memory = memory_from_chromadb(memory_id, doc, meta)
+            distance_value = float(distance)
+            if raw_distance_only:
+                results.append(_raw_semantic_result(memory, distance_value))
+            else:
+                results.append(_scored_result(memory, distance_value))
+    if len(batches) > 1:
+        results = sorted(results, key=lambda item: item.distance)[:n_results]
     results.sort(key=lambda item: item.distance if raw_distance_only else item.score)
     return results
 

@@ -108,6 +108,18 @@ async def test_filters_find_a_match_behind_many_closer_memories(
     assert [result.memory.id for result in recalled] == ["match"]
 
 
+async def test_filter_with_more_matches_than_fit_one_statement(
+    store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ego_mcp._memory_queries._MAX_IDS_PER_QUERY", 1)
+    add_rows(
+        store,
+        {name: (name, {"valence": 0.8}) for name in ("far", "middle", "near")},
+    )
+    found = await store.search("query", n_results=2, valence_range=[0.5, 1.0])
+    assert [result.memory.id for result in found] == ["near", "middle"]
+
+
 async def test_linked_memories_must_match_the_filter_too(store: MemoryStore) -> None:
     links = json.dumps(
         [{"target_id": "linked", "link_type": "related", "confidence": 1.0}]
