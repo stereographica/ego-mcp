@@ -282,9 +282,7 @@ class TestInstallGlobalExceptionHooks:
 
         original_calls: list[bool] = []
 
-        def mock_original(
-            exc_type: type, exc: BaseException, tb: object
-        ) -> None:
+        def mock_original(exc_type: type, exc: BaseException, tb: object) -> None:
             original_calls.append(True)
 
         monkeypatch.setattr(sys, "__excepthook__", mock_original)
@@ -323,9 +321,7 @@ class TestInstallGlobalExceptionHooks:
         logging_utils.install_global_exception_hooks()
         hook = threading.excepthook
 
-        args = threading.ExceptHookArgs(
-            (ValueError, ValueError("test"), None, None)
-        )
+        args = threading.ExceptHookArgs((ValueError, ValueError("test"), None, None))
         logger = logging.getLogger("ego_mcp.unhandled")
         monkeypatch.setattr(logger, "error", mock_error)
         hook(args)
@@ -353,9 +349,7 @@ class TestInstallGlobalExceptionHooks:
         logging_utils.install_global_exception_hooks()
         hook = threading.excepthook
 
-        args = threading.ExceptHookArgs(
-            (ValueError, None, None, None)
-        )
+        args = threading.ExceptHookArgs((ValueError, None, None, None))
         logger = logging.getLogger("ego_mcp.unhandled")
         monkeypatch.setattr(logger, "error", mock_error)
         hook(args)

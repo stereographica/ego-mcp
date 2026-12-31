@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-import ego_mcp._server_backend_handlers as backend_handlers_mod
+import ego_mcp._server_backend_consolidate as consolidate_mod
 from ego_mcp import timezone_utils
 from ego_mcp._server_runtime import get_tool_metadata, reset_tool_metadata
 from ego_mcp.config import EgoConfig
@@ -47,14 +47,12 @@ def _isolate_handler(monkeypatch: pytest.MonkeyPatch) -> None:
     def _no_notion_store() -> Any:
         raise RuntimeError("notion store not configured")
 
-    monkeypatch.setattr(backend_handlers_mod, "get_notion_store", _no_notion_store)
+    monkeypatch.setattr(consolidate_mod, "get_notion_store", _no_notion_store)
 
     async def _no_ripening(*_args: Any, **_kwargs: Any) -> Any:
         return type("Stats", (), {"fed_questions": 0, "deposits": 0})()
 
-    monkeypatch.setattr(
-        backend_handlers_mod, "feed_ripening_questions", _no_ripening
-    )
+    monkeypatch.setattr(consolidate_mod, "feed_ripening_questions", _no_ripening)
     monkeypatch.setattr(timezone_utils, "now", lambda: NOW)
     reset_tool_metadata()
 
@@ -147,7 +145,7 @@ async def _run(
     store: MagicMock,
     merge_candidates: tuple[MergeCandidate, ...] = (),
 ) -> str:
-    return await backend_handlers_mod._handle_consolidate(
+    return await consolidate_mod._handle_consolidate(
         cast(MemoryStore, store),
         cast(Any, _FakeConsolidation(merge_candidates)),
         config,
@@ -373,7 +371,7 @@ async def test_a_pair_linked_by_this_very_run_is_not_offered(
             )
             return await super().run(_store)
 
-    text = await backend_handlers_mod._handle_consolidate(
+    text = await consolidate_mod._handle_consolidate(
         cast(MemoryStore, store),
         cast(Any, _LinkingConsolidation()),
         config,
@@ -596,7 +594,7 @@ async def test_reader_failure_does_not_break_consolidate(
     def _boom(_config: EgoConfig) -> DerivedReader:
         raise RuntimeError("derived directory is on fire")
 
-    monkeypatch.setattr(backend_handlers_mod, "_derived_reader", _boom)
+    monkeypatch.setattr(consolidate_mod, "_derived_reader", _boom)
 
     text = await _run(config, _fake_memory_store({}))
 

@@ -122,7 +122,6 @@ class TestCustomSettings:
 
         assert config.workspace_dir == Path("/tmp/openclaw-workspace")
 
-
     def test_custom_timezone(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("GEMINI_API_KEY", "test-key")
         monkeypatch.setenv("EGO_MCP_TIMEZONE", "Asia/Tokyo")
@@ -158,9 +157,7 @@ class TestLexicalSearchToggle:
         assert config.lexical_search_enabled is False
 
     @pytest.mark.parametrize("value", ["1", "true", "on", "yes", "anything"])
-    def test_enabling_values(
-        self, monkeypatch: pytest.MonkeyPatch, value: str
-    ) -> None:
+    def test_enabling_values(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
         monkeypatch.setenv("GEMINI_API_KEY", "test-key")
         monkeypatch.setenv("EGO_MCP_LEXICAL_SEARCH", value)
         config = EgoConfig.from_env()

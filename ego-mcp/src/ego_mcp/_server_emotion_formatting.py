@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime, timedelta
-from typing import Callable
 
 from ego_mcp import timezone_utils
 from ego_mcp._log_privacy import mark_memory_text
@@ -12,50 +11,7 @@ from ego_mcp._memory_formatting import format_memory_by_decay
 from ego_mcp.memory import calculate_time_decay, count_emotions_weighted
 from ego_mcp.types import Memory, MemorySearchResult
 
-_relative_time_override: Callable[[str, datetime | None], str] | None = None
-_calculate_time_decay_override: Callable[..., float] | None = None
 _STILL_OPEN_MARKER = "still open:"
-
-
-def configure_overrides(
-    *,
-    relative_time: Callable[[str, datetime | None], str] | None = None,
-    calculate_time_decay_fn: Callable[..., float] | None = None,
-) -> None:
-    """Configure callables used for test-time override injection."""
-    global _relative_time_override, _calculate_time_decay_override
-    _relative_time_override = relative_time
-    _calculate_time_decay_override = calculate_time_decay_fn
-
-
-def _call_relative_time(timestamp: str, now: datetime | None = None) -> str:
-    if _relative_time_override is not None:
-        return _relative_time_override(timestamp, now)
-    return _relative_time(timestamp, now)
-
-
-def _call_calculate_time_decay(
-    timestamp: str,
-    now: datetime | None = None,
-    half_life_days: float = 30.0,
-    link_confidence_max: float = 0.0,
-    access_count: int = 0,
-) -> float:
-    if _calculate_time_decay_override is not None:
-        return _calculate_time_decay_override(
-            timestamp,
-            now=now,
-            half_life_days=half_life_days,
-            link_confidence_max=link_confidence_max,
-            access_count=access_count,
-        )
-    return calculate_time_decay(
-        timestamp,
-        now=now,
-        half_life_days=half_life_days,
-        link_confidence_max=link_confidence_max,
-        access_count=access_count,
-    )
 
 
 def _truncate_for_quote(text: str, limit: int = 220) -> str:
@@ -81,7 +37,7 @@ def _tail_quote_for_introspection(text: str, limit: int = 220) -> str:
         return segment[: limit - 3].rstrip() + "..."
     if len(compact) <= limit:
         return compact
-    return "..." + compact[-(limit - 3):].lstrip()
+    return "..." + compact[-(limit - 3) :].lstrip()
 
 
 def _truncate_for_log(text: str, limit: int = 1200) -> tuple[str, bool]:
@@ -96,12 +52,9 @@ def _relative_time(timestamp: str, now: datetime | None = None) -> str:
     """Format an ISO8601 timestamp as compact relative time (e.g. 2d ago)."""
     if now is None:
         now = timezone_utils.now()
-    try:
-        dt = datetime.fromisoformat(timestamp)
-    except ValueError:
+    dt = timezone_utils.parse_iso(timestamp)
+    if dt is None:
         return "unknown time"
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone_utils.app_timezone())
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone_utils.app_timezone())
 
@@ -132,14 +85,12 @@ def _format_recall_entry(
     if now is None:
         now = timezone_utils.now()
     memory = result.memory
-    age = _call_relative_time(memory.timestamp, now=now)
+    age = _relative_time(memory.timestamp, now=now)
     formatted = format_memory_by_decay(memory, result.decay, now=now).splitlines()
     if not formatted:
         formatted = [_quote_memory(memory, 70)]
 
-    body = "\n".join(
-        [formatted[0], *(f"   {line.strip()}" for line in formatted[1:])]
-    )
+    body = "\n".join([formatted[0], *(f"   {line.strip()}" for line in formatted[1:])])
     lines = [f"{index}. [{age}] {mark_memory_text(memory, body)}"]
     formatted_text = "\n".join(formatted)
     if "decay:" in formatted_text:
@@ -153,7 +104,9 @@ def _recall_scaffold(n_shown: int, total_count: int, filters_used: list[str]) ->
     """Build a recall scaffold that adapts to visible results and used filters."""
     parts = ["How do these memories connect to the current moment?"]
     if n_shown < total_count:
-        parts.append(f"Showing {n_shown} of ~{total_count}. Increase n_results for more.")
+        parts.append(
+            f"Showing {n_shown} of ~{total_count}. Increase n_results for more."
+        )
 
     all_filters = {
         "emotion_filter",
@@ -178,17 +131,6 @@ def _recall_scaffold(n_shown: int, total_count: int, filters_used: list[str]) ->
     return "\n".join(parts)
 
 
-def _parse_iso_datetime(timestamp: str) -> datetime | None:
-    """Parse ISO8601 timestamp as timezone-aware datetime."""
-    try:
-        parsed = datetime.fromisoformat(timestamp)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone_utils.app_timezone())
-    return parsed
-
-
 def _memories_within_days(
     memories: list[Memory], days: float, now: datetime | None = None
 ) -> list[Memory]:
@@ -198,7 +140,7 @@ def _memories_within_days(
     window_start = now - timedelta(days=days)
     selected: list[Memory] = []
     for memory in memories:
-        parsed = _parse_iso_datetime(getattr(memory, "timestamp", ""))
+        parsed = timezone_utils.parse_iso(getattr(memory, "timestamp", ""))
         if parsed is None:
             continue
         if parsed >= window_start:
@@ -248,16 +190,14 @@ def _format_recent_emotion_layer(memories: list[Memory], now: datetime) -> str:
     ordered_selected = [m for m in recent if m.id in selected_ids][:3]
     peak_id = peak.id
     for memory in ordered_selected:
-        age = _call_relative_time(memory.timestamp, now=now)
+        age = _relative_time(memory.timestamp, now=now)
         emotion = memory.emotional_trace.primary.value
         parts = [f"{emotion}"]
         if memory.id == peak_id:
             parts.append(f"peak intensity {memory.emotional_trace.intensity:.1f}")
         if memory.emotional_trace.secondary:
             parts.append(f"undercurrent: {memory.emotional_trace.secondary[0].value}")
-        lines.append(
-            f"  - [{age}] {_quote_memory(memory, 70)} ({', '.join(parts)})"
-        )
+        lines.append(f"  - [{age}] {_quote_memory(memory, 70)} ({', '.join(parts)})")
     return "\n".join(lines)
 
 
@@ -326,7 +266,8 @@ def _format_month_emotion_layer(memories: list[Memory], now: datetime) -> str:
     lines.append(f"  End: {_quote_memory(end, 70)}")
 
     week_primarys = {
-        m.emotional_trace.primary.value for m in _memories_within_days(memories, 7, now=now)
+        m.emotional_trace.primary.value
+        for m in _memories_within_days(memories, 7, now=now)
     }
     month_counts = Counter(m.emotional_trace.primary.value for m in month)
     fading_emotion = next(
@@ -344,8 +285,7 @@ def _format_month_emotion_layer(memories: list[Memory], now: datetime) -> str:
         ]
         if candidate_memories:
             candidate_decay = sum(
-                _call_calculate_time_decay(m.timestamp, now=now)
-                for m in candidate_memories
+                calculate_time_decay(m.timestamp, now=now) for m in candidate_memories
             ) / len(candidate_memories)
     if fading_emotion and candidate_decay <= 0.5:
         lines.append(

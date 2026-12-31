@@ -84,7 +84,9 @@ class TestFindProustMemory:
         )
         call_kwargs = store.search.call_args.kwargs
         date_to_str = call_kwargs["date_to"]
-        date_to = datetime.strptime(date_to_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        date_to = datetime.strptime(date_to_str, "%Y-%m-%d").replace(
+            tzinfo=timezone.utc
+        )
         now = datetime.now(timezone.utc)
         # date_to should be approximately 30 days before now
         diff = (now - date_to).days

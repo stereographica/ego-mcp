@@ -187,7 +187,10 @@ def test_notion_store_reinforces_and_weakens_by_tag_overlap(tmp_path: Path) -> N
     assert updated.reinforcement_count == 1
 
     assert store.get_by_id("notion_2") is None
-    assert {item for item in updates} == {("notion_1", "reinforced"), ("notion_2", "dormant")}
+    assert {item for item in updates} == {
+        ("notion_1", "reinforced"),
+        ("notion_2", "dormant"),
+    }
 
 
 def test_notion_store_search_by_tags_ranks_overlap_and_confidence(
@@ -321,9 +324,18 @@ def test_notion_store_roundtrips_extended_fields(tmp_path: Path) -> None:
 
 
 def test_is_conviction_requires_reinforcements_and_confidence() -> None:
-    assert is_conviction(_saved_notion("n1", confidence=0.7, reinforcement_count=5)) is True
-    assert is_conviction(_saved_notion("n2", confidence=0.69, reinforcement_count=5)) is False
-    assert is_conviction(_saved_notion("n3", confidence=0.9, reinforcement_count=4)) is False
+    assert (
+        is_conviction(_saved_notion("n1", confidence=0.7, reinforcement_count=5))
+        is True
+    )
+    assert (
+        is_conviction(_saved_notion("n2", confidence=0.69, reinforcement_count=5))
+        is False
+    )
+    assert (
+        is_conviction(_saved_notion("n3", confidence=0.9, reinforcement_count=4))
+        is False
+    )
 
 
 @pytest.mark.parametrize(
@@ -355,11 +367,15 @@ def test_is_conviction_requires_reinforcements_and_confidence() -> None:
         ),
     ],
 )
-def test_is_ephemeral_cluster_detects_noise(memories: list[Memory], expected: bool) -> None:
+def test_is_ephemeral_cluster_detects_noise(
+    memories: list[Memory], expected: bool
+) -> None:
     assert is_ephemeral_cluster(memories) is expected
 
 
-def test_apply_time_decay_decays_and_prunes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_apply_time_decay_decays_and_prunes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(
         "ego_mcp.notion._now_iso",
         lambda: "2026-03-29T00:00:00+00:00",
@@ -485,7 +501,10 @@ def test_notion_store_exposes_design_method_api(tmp_path: Path) -> None:
     )
     store.save(_saved_notion("auto", source_memory_ids=["m2", "m3", "m5"]))
 
-    assert store.find_duplicates(jaccard_threshold=0.5) == [("keep", "absorb"), ("keep", "auto")]
+    assert store.find_duplicates(jaccard_threshold=0.5) == [
+        ("keep", "absorb"),
+        ("keep", "auto"),
+    ]
     assert [notion.id for notion in store.get_associated("keep", depth=1)] == ["linked"]
 
     merged = store.merge_notions("keep", "absorb")
@@ -591,7 +610,9 @@ def test_auto_link_notions_preserves_existing_manual_links(tmp_path: Path) -> No
     assert c is not None and c.related_notion_ids == ["a"]
 
 
-def test_auto_link_notions_skips_when_notion_count_exceeds_guard(tmp_path: Path) -> None:
+def test_auto_link_notions_skips_when_notion_count_exceeds_guard(
+    tmp_path: Path,
+) -> None:
     store = NotionStore(tmp_path / "notions.json")
     store.save(
         _saved_notion(
@@ -720,7 +741,10 @@ def test_merge_notions_rewrites_meta_fields_notion_ids(
             confidence=0.6,
             reinforcement_count=1,
             meta_fields={
-                "points_to_absorb": {"type": "notion_ids", "notion_ids": ["absorb", "keep"]},
+                "points_to_absorb": {
+                    "type": "notion_ids",
+                    "notion_ids": ["absorb", "keep"],
+                },
             },
         )
     )
@@ -893,7 +917,11 @@ class _FakeMemoryStore:
 async def test_explore_neighborhood_from_notion(tmp_path: Path) -> None:
     store = NotionStore(tmp_path / "notions.json")
     store.save(_saved_notion("notion_a", label="A", related_notion_ids=["notion_b"]))
-    store.save(_saved_notion("notion_b", label="B", related_notion_ids=["notion_a", "notion_c"]))
+    store.save(
+        _saved_notion(
+            "notion_b", label="B", related_notion_ids=["notion_a", "notion_c"]
+        )
+    )
     store.save(_saved_notion("notion_c", label="C", related_notion_ids=["notion_b"]))
 
     result = await explore_neighborhood("notion_a", 2, store, _FakeMemoryStore())
@@ -938,7 +966,9 @@ async def test_explore_neighborhood_unknown_seed(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_explore_neighborhood_invalid_prefix(tmp_path: Path) -> None:
     store = NotionStore(tmp_path / "notions.json")
-    result = await explore_neighborhood("unknown_prefix_id", 1, store, _FakeMemoryStore())
+    result = await explore_neighborhood(
+        "unknown_prefix_id", 1, store, _FakeMemoryStore()
+    )
     assert result is None
 
 
@@ -946,7 +976,11 @@ async def test_explore_neighborhood_invalid_prefix(tmp_path: Path) -> None:
 async def test_explore_neighborhood_depth_limit(tmp_path: Path) -> None:
     store = NotionStore(tmp_path / "notions.json")
     store.save(_saved_notion("notion_a", label="A", related_notion_ids=["notion_b"]))
-    store.save(_saved_notion("notion_b", label="B", related_notion_ids=["notion_a", "notion_c"]))
+    store.save(
+        _saved_notion(
+            "notion_b", label="B", related_notion_ids=["notion_a", "notion_c"]
+        )
+    )
     store.save(_saved_notion("notion_c", label="C", related_notion_ids=["notion_b"]))
 
     result = await explore_neighborhood("notion_a", 1, store, _FakeMemoryStore())
@@ -969,7 +1003,9 @@ async def test_explore_neighborhood_meta_link(tmp_path: Path) -> None:
     assert result is not None
     node_ids = {n.id for n in result.nodes}
     assert "notion_d" in node_ids
-    assert any(e.edge_type == "meta_link" and e.label == "influences" for e in result.edges)
+    assert any(
+        e.edge_type == "meta_link" and e.label == "influences" for e in result.edges
+    )
 
 
 @pytest.mark.asyncio
@@ -991,7 +1027,15 @@ def test_format_neighborhood() -> None:
         seed_type="notion",
         seed_label="Alpha",
         nodes=[
-            GraphNode("notion_a", "notion", "Alpha", 0, confidence=0.8, emotion="curious", tags=["tag1"]),
+            GraphNode(
+                "notion_a",
+                "notion",
+                "Alpha",
+                0,
+                confidence=0.8,
+                emotion="curious",
+                tags=["tag1"],
+            ),
             GraphNode("notion_b", "notion", "Beta", 1, confidence=0.7, emotion="calm"),
         ],
         edges=[GraphEdge("notion_a", "notion_b", "related_notion")],
@@ -1011,7 +1055,11 @@ def test_format_neighborhood() -> None:
 def test_analyze_network_basic(tmp_path: Path) -> None:
     store = NotionStore(tmp_path / "notions.json")
     store.save(_saved_notion("notion_a", label="A", related_notion_ids=["notion_b"]))
-    store.save(_saved_notion("notion_b", label="B", related_notion_ids=["notion_a", "notion_c"]))
+    store.save(
+        _saved_notion(
+            "notion_b", label="B", related_notion_ids=["notion_a", "notion_c"]
+        )
+    )
     store.save(_saved_notion("notion_c", label="C", related_notion_ids=["notion_b"]))
     store.save(_saved_notion("notion_d", label="D"))
 
@@ -1027,7 +1075,11 @@ def test_analyze_network_basic(tmp_path: Path) -> None:
 def test_analyze_network_bridges(tmp_path: Path) -> None:
     store = NotionStore(tmp_path / "notions.json")
     store.save(_saved_notion("notion_a", label="A", related_notion_ids=["notion_b"]))
-    store.save(_saved_notion("notion_b", label="B", related_notion_ids=["notion_a", "notion_c"]))
+    store.save(
+        _saved_notion(
+            "notion_b", label="B", related_notion_ids=["notion_a", "notion_c"]
+        )
+    )
     store.save(_saved_notion("notion_c", label="C", related_notion_ids=["notion_b"]))
 
     analysis = analyze_notion_network(store)
@@ -1069,9 +1121,14 @@ def test_analyze_network_meta_edges(tmp_path: Path) -> None:
 
 def test_analyze_network_convictions(tmp_path: Path) -> None:
     store = NotionStore(tmp_path / "notions.json")
-    store.save(_saved_notion(
-        "notion_conv", label="Conviction", confidence=0.8, reinforcement_count=6,
-    ))
+    store.save(
+        _saved_notion(
+            "notion_conv",
+            label="Conviction",
+            confidence=0.8,
+            reinforcement_count=6,
+        )
+    )
     store.save(_saved_notion("notion_weak", label="Weak", confidence=0.3))
 
     analysis = analyze_notion_network(store)
@@ -1081,17 +1138,24 @@ def test_analyze_network_convictions(tmp_path: Path) -> None:
 
 def test_format_network_analysis(tmp_path: Path) -> None:
     store = NotionStore(tmp_path / "notions.json")
-    store.save(_saved_notion("notion_a", label="Hub", confidence=0.9, reinforcement_count=7))
+    store.save(
+        _saved_notion("notion_a", label="Hub", confidence=0.9, reinforcement_count=7)
+    )
     store.save(_saved_notion("notion_b", label="Isolated"))
 
     analysis = NetworkAnalysis(
         total_notions=5,
         total_edges=3,
         avg_degree=1.2,
-        clusters=[NotionCluster(
-            notion_ids=["notion_a"], labels=["Hub"],
-            hub_id="notion_a", hub_label="Hub", size=3,
-        )],
+        clusters=[
+            NotionCluster(
+                notion_ids=["notion_a"],
+                labels=["Hub"],
+                hub_id="notion_a",
+                hub_label="Hub",
+                size=3,
+            )
+        ],
         bridge_ids=["notion_a"],
         isolated_ids=["notion_b"],
         conviction_ids=["notion_a"],
@@ -1145,9 +1209,13 @@ def test_connected_components_basic() -> None:
 def test_build_adjacency_drops_dead_links_and_self_refs(tmp_path: Path) -> None:
     store = NotionStore(tmp_path / "notions.json")
     # notion_a points at a non-existent notion (dead link) and at itself.
-    store.save(_saved_notion(
-        "notion_a", label="A", related_notion_ids=["notion_ghost", "notion_a"],
-    ))
+    store.save(
+        _saved_notion(
+            "notion_a",
+            label="A",
+            related_notion_ids=["notion_ghost", "notion_a"],
+        )
+    )
     adjacency = _build_notion_adjacency(store)
     # No phantom key for the ghost, no self-edge, only the real notion remains.
     assert set(adjacency) == {"notion_a"}
@@ -1156,7 +1224,9 @@ def test_build_adjacency_drops_dead_links_and_self_refs(tmp_path: Path) -> None:
 
 def test_analyze_network_ignores_dead_links(tmp_path: Path) -> None:
     store = NotionStore(tmp_path / "notions.json")
-    store.save(_saved_notion("notion_a", label="A", related_notion_ids=["notion_ghost"]))
+    store.save(
+        _saved_notion("notion_a", label="A", related_notion_ids=["notion_ghost"])
+    )
 
     analysis = analyze_notion_network(store)
     # The dangling target must not be counted as a node, edge, or cluster member.
@@ -1172,8 +1242,12 @@ def test_analyze_network_dead_link_not_reported_as_bridge(tmp_path: Path) -> Non
     store = NotionStore(tmp_path / "notions.json")
     # Two real notions both reference the same missing notion. The shared dead
     # link must not become a phantom hub/bridge connecting them.
-    store.save(_saved_notion("notion_r1", label="R1", related_notion_ids=["notion_ghost"]))
-    store.save(_saved_notion("notion_r2", label="R2", related_notion_ids=["notion_ghost"]))
+    store.save(
+        _saved_notion("notion_r1", label="R1", related_notion_ids=["notion_ghost"])
+    )
+    store.save(
+        _saved_notion("notion_r2", label="R2", related_notion_ids=["notion_ghost"])
+    )
 
     analysis = analyze_notion_network(store)
     assert "notion_ghost" not in analysis.bridge_ids
@@ -1195,7 +1269,9 @@ def test_analyze_network_self_loop_is_isolated(tmp_path: Path) -> None:
 def test_analyze_network_dead_meta_link_ignored(tmp_path: Path) -> None:
     store = NotionStore(tmp_path / "notions.json")
     n_a = _saved_notion("notion_a", label="A")
-    n_a.meta_fields = {"influences": {"type": "notion_ids", "notion_ids": ["notion_gone"]}}
+    n_a.meta_fields = {
+        "influences": {"type": "notion_ids", "notion_ids": ["notion_gone"]}
+    }
     store.save(n_a)
 
     analysis = analyze_notion_network(store)
@@ -1228,16 +1304,22 @@ async def test_explore_neighborhood_records_back_edges(tmp_path: Path) -> None:
 async def test_explore_neighborhood_dedupes_edges(tmp_path: Path) -> None:
     store = NotionStore(tmp_path / "notions.json")
     # The same neighbour listed twice must not produce two identical edges.
-    store.save(_saved_notion(
-        "notion_a", label="A", related_notion_ids=["notion_b", "notion_b"],
-    ))
+    store.save(
+        _saved_notion(
+            "notion_a",
+            label="A",
+            related_notion_ids=["notion_b", "notion_b"],
+        )
+    )
     store.save(_saved_notion("notion_b", label="B"))
 
     result = await explore_neighborhood("notion_a", 1, store, _FakeMemoryStore())
     assert result is not None
     ab_edges = [
-        e for e in result.edges
-        if (e.source_id, e.target_id, e.edge_type) == ("notion_a", "notion_b", "related_notion")
+        e
+        for e in result.edges
+        if (e.source_id, e.target_id, e.edge_type)
+        == ("notion_a", "notion_b", "related_notion")
     ]
     assert len(ab_edges) == 1
 
@@ -1337,7 +1419,14 @@ def test_decay_does_not_recount_the_past_of_notions_saved_by_older_versions(
     old = (now - timedelta(days=60)).isoformat()
     path.write_text(
         json.dumps(
-            {"n": {"id": "n", "confidence": 0.4, "created": old, "last_reinforced": old}}
+            {
+                "n": {
+                    "id": "n",
+                    "confidence": 0.4,
+                    "created": old,
+                    "last_reinforced": old,
+                }
+            }
         ),
         encoding="utf-8",
     )

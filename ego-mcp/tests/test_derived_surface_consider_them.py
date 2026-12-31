@@ -20,9 +20,7 @@ from ego_mcp.self_model import SelfModelStore
 
 NOW = datetime(2026, 9, 17, 9, 0, tzinfo=timezone.utc)
 
-BRIGHTER = (
-    "The shared moments of the last while lean brighter than the ones before."
-)
+BRIGHTER = "The shared moments of the last while lean brighter than the ones before."
 DARKER = "The shared moments of the last while lean darker than the ones before."
 LIVELIER = "The shared moments of the last while run livelier than before."
 QUIETER = "The shared moments of the last while run quieter than before."
@@ -106,9 +104,7 @@ def relationships(config: EgoConfig) -> RelationshipStore:
 async def run_consider_them(config: EgoConfig, person: str = "alice") -> str:
     memory = AsyncMock()
     memory.list_recent = AsyncMock(return_value=[])
-    return await _handle_consider_them(
-        config, cast(Any, memory), {"person": person}
-    )
+    return await _handle_consider_them(config, cast(Any, memory), {"person": person})
 
 
 class TestAffectTrajectoryLine:
@@ -116,9 +112,7 @@ class TestAffectTrajectoryLine:
     async def test_brighter_is_verbatim(
         self, config: EgoConfig, relationships: RelationshipStore
     ) -> None:
-        write_items(
-            config.data_dir, [affect_item(valence="brighter", dv=0.31)]
-        )
+        write_items(config.data_dir, [affect_item(valence="brighter", dv=0.31)])
 
         result = await run_consider_them(config)
 
@@ -160,11 +154,7 @@ class TestAffectTrajectoryLine:
     ) -> None:
         write_items(
             config.data_dir,
-            [
-                affect_item(
-                    valence="brighter", arousal="livelier", dv=0.3, da=0.2
-                )
-            ],
+            [affect_item(valence="brighter", arousal="livelier", dv=0.3, da=0.2)],
         )
 
         result = await run_consider_them(config)
@@ -209,9 +199,7 @@ class TestAffectTrajectoryLine:
 
         result = await run_consider_them(config)
 
-        assert (
-            result.index("What would you want to ask first?") < result.index(DARKER)
-        )
+        assert result.index("What would you want to ask first?") < result.index(DARKER)
         assert result.index(DARKER) < result.index("Held together with Alice:")
 
     @pytest.mark.asyncio
@@ -236,11 +224,7 @@ class TestAffectTrajectoryLine:
     ) -> None:
         write_items(
             config.data_dir,
-            [
-                affect_item(
-                    valence="brighter", arousal="quieter", dv=0.25, da=-0.18
-                )
-            ],
+            [affect_item(valence="brighter", arousal="quieter", dv=0.25, da=-0.18)],
         )
 
         await run_consider_them(config)

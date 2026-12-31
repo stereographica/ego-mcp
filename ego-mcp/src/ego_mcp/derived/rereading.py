@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from ego_mcp import timezone_utils
 from ego_mcp.derived.source import SourceSnapshot
 
 LENS_NAME = "rereading"
@@ -28,26 +29,13 @@ def reread_key(memory_id: str, accesses: int) -> str:
     return f"reread:{memory_id}:{accesses}"
 
 
-def _parse_at(value: Any, now: datetime) -> datetime | None:
-    """Parse an ``access_log`` timestamp, aligned to the snapshot's timezone."""
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None and now.tzinfo is not None:
-        return parsed.replace(tzinfo=now.tzinfo)
-    if parsed.tzinfo is not None and now.tzinfo is None:
-        return parsed.replace(tzinfo=None)
-    return parsed
-
-
 def _span_days(entries: list[dict[str, str]], now: datetime) -> int:
     """Whole days between the earliest and latest parsable ``at``."""
     stamps = [
         parsed
-        for parsed in (_parse_at(entry.get("at"), now) for entry in entries)
+        for parsed in (
+            timezone_utils.parse_like(entry.get("at"), now) for entry in entries
+        )
         if parsed is not None
     ]
     if len(stamps) < 2:

@@ -10,14 +10,12 @@ class TestHopfieldStore:
         net = ModernHopfieldNetwork()
         embeddings = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
         net.store(embeddings, ["a", "b"], ["hello", "world"])
-        assert net.is_loaded
         assert net.n_memories == 2
         assert net.dim == 3
 
     def test_store_empty(self) -> None:
         net = ModernHopfieldNetwork()
         net.store([], [], [])
-        assert not net.is_loaded
         assert net.n_memories == 0
 
 

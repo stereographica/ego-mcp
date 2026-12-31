@@ -53,23 +53,20 @@ def _override_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_relationship(config: Any, memory: Any, name: str) -> str:
         return f"Relationship with {name}: trust is steady."
 
-    async def fake_modulation(*args: Any, **kwargs: Any) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
+    async def fake_modulation(
+        *args: Any, **kwargs: Any
+    ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
         return {}, {}, {}
 
     monkeypatch.setattr(
         core_mod,
-        "_relationship_snapshot_override",
+        "_relationship_snapshot",
         fake_relationship,
     )
     monkeypatch.setattr(
         core_mod,
-        "_derive_desire_modulation_override",
+        "_derive_desire_modulation",
         fake_modulation,
-    )
-    monkeypatch.setattr(
-        core_mod,
-        "_get_body_state_override",
-        lambda: {"time_phase": "morning"},
     )
 
 
@@ -83,11 +80,11 @@ def _runtime_accessors(monkeypatch: pytest.MonkeyPatch) -> None:
     mock_impulse.consume_event.return_value = {}
     mock_impulse.consume_boosts.return_value = {}
     mock_impulse.register_proust_event.return_value = {}
-    monkeypatch.setattr(runtime, "_impulse_manager_getter", lambda: mock_impulse)
+    monkeypatch.setattr(runtime.current, "impulse", mock_impulse)
 
     mock_notion_store = MagicMock()
     mock_notion_store.list_all.return_value = []
-    monkeypatch.setattr(runtime, "_notion_store_getter", lambda: mock_notion_store)
+    monkeypatch.setattr(runtime.current, "notions", mock_notion_store)
 
     monkeypatch.setattr(core_mod, "get_workspace_sync", lambda: None)
 
@@ -150,7 +147,10 @@ class TestHandleWakeUp:
 
         result = await _handle_wake_up(config, memory, engine)
 
-        assert 'Last introspection (workspace-note):\n"Still open: carry this edge"' in result
+        assert (
+            'Last introspection (workspace-note):\n"Still open: carry this edge"'
+            in result
+        )
         assert "Opening summary" not in result
 
     @pytest.mark.asyncio
@@ -162,7 +162,9 @@ class TestHandleWakeUp:
             [
                 Memory(
                     id="intro",
-                    content="Opening summary " + ("y" * 240) + " Still open: fallback edge",
+                    content="Opening summary "
+                    + ("y" * 240)
+                    + " Still open: fallback edge",
                     timestamp="2026-07-02T10:30:00+00:00",
                     category=Category.INTROSPECTION,
                 )
@@ -171,7 +173,10 @@ class TestHandleWakeUp:
 
         result = await _handle_wake_up(config, memory, engine)
 
-        assert 'Last introspection (2026-07-02T10:30):\n"Still open: fallback edge"' in result
+        assert (
+            'Last introspection (2026-07-02T10:30):\n"Still open: fallback edge"'
+            in result
+        )
         assert "Opening summary" not in result
 
     @pytest.mark.asyncio
@@ -184,10 +189,7 @@ class TestHandleWakeUp:
 
         result = await _handle_wake_up(config, memory, engine)
 
-        assert (
-            f"Open edges:\n  [{top_id}] Top salience edge (importance: 5)"
-            in result
-        )
+        assert f"Open edges:\n  [{top_id}] Top salience edge (importance: 5)" in result
         assert f"[{low_id}] Lower salience edge" not in result
 
     @pytest.mark.asyncio
@@ -195,7 +197,9 @@ class TestHandleWakeUp:
         self, config: EgoConfig, memory: AsyncMock, engine: DesireEngine
     ) -> None:
         store = SelfModelStore(config.data_dir / "self_model.json")
-        qid = store.add_question("Fading question should stay out of embers", importance=4)
+        qid = store.add_question(
+            "Fading question should stay out of embers", importance=4
+        )
         for item in store._data.get("question_log", []):
             if isinstance(item, dict) and item.get("id") == qid:
                 item["created_at"] = (

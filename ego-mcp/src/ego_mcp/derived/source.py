@@ -219,7 +219,7 @@ def _read_collection(
             if with_embeddings and embeddings_page is not None:
                 try:
                     vectors[memory_id] = embeddings_page[index]
-                except (IndexError, KeyError, TypeError):
+                except IndexError, KeyError, TypeError:
                     continue
         if len(ids) < DERIVED_CHROMA_PAGE:
             break
@@ -252,7 +252,7 @@ def _normalize_embeddings(
             continue
         try:
             array = np.asarray(vector, dtype=np.float32)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             continue
         if array.ndim != 1 or array.size == 0:
             continue
@@ -301,7 +301,7 @@ def _load_notions(data_dir: Path) -> list[Notion]:
             continue
         try:
             notions.append(NotionStore._from_payload(entry))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             continue
     notions.sort(key=lambda notion: notion.created, reverse=True)
     return notions

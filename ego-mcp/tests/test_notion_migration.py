@@ -34,8 +34,13 @@ def _install_fake_chroma(
             available_ids = [memory_id for memory_id in ids if memory_id in memory_map]
             return {
                 "ids": available_ids,
-                "documents": [memory_map[memory_id].content for memory_id in available_ids],
-                "metadatas": [{"category": memory_map[memory_id].category.value} for memory_id in available_ids],
+                "documents": [
+                    memory_map[memory_id].content for memory_id in available_ids
+                ],
+                "metadatas": [
+                    {"category": memory_map[memory_id].category.value}
+                    for memory_id in available_ids
+                ],
             }
 
     class _FakePersistentClient:
@@ -73,10 +78,15 @@ def _install_fake_episode_chroma(
             include: list[str],
         ) -> dict[str, object]:
             assert include == ["documents", "metadatas"]
-            available_ids = [episode_id for episode_id in ids if episode_id in episode_rows]
+            available_ids = [
+                episode_id for episode_id in ids if episode_id in episode_rows
+            ]
             return {
                 "ids": available_ids,
-                "documents": [str(episode_rows[episode_id].get("summary", "")) for episode_id in available_ids],
+                "documents": [
+                    str(episode_rows[episode_id].get("summary", ""))
+                    for episode_id in available_ids
+                ],
                 "metadatas": [
                     dict(metadata)
                     for episode_id in available_ids
@@ -104,7 +114,9 @@ def test_0003_notion_content_titles_relabels_untitled_notions_from_source_memori
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    migration_mod = importlib.import_module("ego_mcp.migrations.0003_notion_content_titles")
+    migration_mod = importlib.import_module(
+        "ego_mcp.migrations.0003_notion_content_titles"
+    )
     data_dir = tmp_path
     (data_dir / "chroma").mkdir()
 
@@ -139,7 +151,9 @@ def test_0003_notion_content_titles_relabels_untitled_notions_from_source_memori
                 "mem_a",
                 "A recurring thought about continuity. emotion traces might carry weight.",
             ),
-            "mem_b": _memory("mem_b", "A recurring thought about continuity.\nFurther detail."),
+            "mem_b": _memory(
+                "mem_b", "A recurring thought about continuity.\nFurther detail."
+            ),
             "mem_c": _memory("mem_c", "Named notion should stay untouched."),
         },
     )
@@ -156,8 +170,12 @@ def test_0003_notion_content_titles_relabels_untitled_notions_from_source_memori
     assert named.label == "pattern & signal (curious)"
 
 
-def test_0003_notion_content_titles_noop_when_notions_file_missing(tmp_path: Path) -> None:
-    migration_mod = importlib.import_module("ego_mcp.migrations.0003_notion_content_titles")
+def test_0003_notion_content_titles_noop_when_notions_file_missing(
+    tmp_path: Path,
+) -> None:
+    migration_mod = importlib.import_module(
+        "ego_mcp.migrations.0003_notion_content_titles"
+    )
 
     migration_mod.up(tmp_path)
 
@@ -168,7 +186,9 @@ def test_0003_notion_content_titles_leaves_placeholder_when_source_memories_miss
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    migration_mod = importlib.import_module("ego_mcp.migrations.0003_notion_content_titles")
+    migration_mod = importlib.import_module(
+        "ego_mcp.migrations.0003_notion_content_titles"
+    )
     data_dir = tmp_path
     (data_dir / "chroma").mkdir()
 
@@ -196,7 +216,9 @@ def test_0003_notion_content_titles_leaves_placeholder_when_source_memories_miss
 def test_0003_notion_content_titles_skips_when_chroma_directory_is_missing(
     tmp_path: Path,
 ) -> None:
-    migration_mod = importlib.import_module("ego_mcp.migrations.0003_notion_content_titles")
+    migration_mod = importlib.import_module(
+        "ego_mcp.migrations.0003_notion_content_titles"
+    )
     store = NotionStore(tmp_path / "notions.json")
     store.save(
         Notion(
@@ -220,7 +242,9 @@ def test_run_migrations_applies_0003_notion_content_titles(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    migration_mod = importlib.import_module("ego_mcp.migrations.0003_notion_content_titles")
+    migration_mod = importlib.import_module(
+        "ego_mcp.migrations.0003_notion_content_titles"
+    )
     data_dir = tmp_path
     (data_dir / "chroma").mkdir()
 
@@ -239,7 +263,11 @@ def test_run_migrations_applies_0003_notion_content_titles(
     _install_fake_chroma(
         monkeypatch,
         migration_mod,
-        {"mem_a": _memory("mem_a", "A recurring thought about continuity. More detail.")},
+        {
+            "mem_a": _memory(
+                "mem_a", "A recurring thought about continuity. More detail."
+            )
+        },
     )
 
     applied = migrations_mod.run_migrations(data_dir)
@@ -429,7 +457,9 @@ def test_0004_notion_fields_keeps_reinforcement_count_zero_for_small_clusters(
 def test_0009_notion_meta_fields_backfills_empty_dict_for_legacy_notions(
     tmp_path: Path,
 ) -> None:
-    migration_mod = importlib.import_module("ego_mcp.migrations.0009_notion_meta_fields")
+    migration_mod = importlib.import_module(
+        "ego_mcp.migrations.0009_notion_meta_fields"
+    )
     store = NotionStore(tmp_path / "notions.json")
     store.save(
         Notion(
@@ -452,7 +482,9 @@ def test_0009_notion_meta_fields_backfills_empty_dict_for_legacy_notions(
 def test_0009_notion_meta_fields_preserves_existing_meta_fields(
     tmp_path: Path,
 ) -> None:
-    migration_mod = importlib.import_module("ego_mcp.migrations.0009_notion_meta_fields")
+    migration_mod = importlib.import_module(
+        "ego_mcp.migrations.0009_notion_meta_fields"
+    )
     store = NotionStore(tmp_path / "notions.json")
     store.save(
         Notion(
@@ -474,25 +506,32 @@ def test_0009_notion_meta_fields_preserves_existing_meta_fields(
     migrated = NotionStore(tmp_path / "notions.json").get_by_id("notion_with_meta")
     assert migrated is not None
     assert migrated.meta_fields["note"] == {"type": "text", "value": "hello"}
-    assert migrated.meta_fields["ids"] == {"type": "notion_ids", "notion_ids": ["other"]}
+    assert migrated.meta_fields["ids"] == {
+        "type": "notion_ids",
+        "notion_ids": ["other"],
+    }
 
 
 def test_0009_notion_meta_fields_handles_legacy_flat_dict_format(
     tmp_path: Path,
 ) -> None:
-    migration_mod = importlib.import_module("ego_mcp.migrations.0009_notion_meta_fields")
+    migration_mod = importlib.import_module(
+        "ego_mcp.migrations.0009_notion_meta_fields"
+    )
     notions_file = tmp_path / "notions.json"
     notions_file.write_text(
-        json.dumps({
-            "notion_legacy": {
-                "label": "legacy notion",
-                "emotion_tone": "curious",
-                "confidence": 0.5,
-                "source_memory_ids": ["m1"],
-                "created": "2026-03-01T00:00:00+00:00",
-                "last_reinforced": "2026-03-01T00:00:00+00:00",
+        json.dumps(
+            {
+                "notion_legacy": {
+                    "label": "legacy notion",
+                    "emotion_tone": "curious",
+                    "confidence": 0.5,
+                    "source_memory_ids": ["m1"],
+                    "created": "2026-03-01T00:00:00+00:00",
+                    "last_reinforced": "2026-03-01T00:00:00+00:00",
+                }
             }
-        }),
+        ),
         encoding="utf-8",
     )
 
@@ -506,22 +545,26 @@ def test_0009_notion_meta_fields_handles_legacy_flat_dict_format(
 def test_0009_notion_meta_fields_converts_legacy_list_to_flat_dict(
     tmp_path: Path,
 ) -> None:
-    migration_mod = importlib.import_module("ego_mcp.migrations.0009_notion_meta_fields")
+    migration_mod = importlib.import_module(
+        "ego_mcp.migrations.0009_notion_meta_fields"
+    )
     notions_file = tmp_path / "notions.json"
     notions_file.write_text(
-        json.dumps({
-            "notions": [
-                {
-                    "id": "notion_list",
-                    "label": "list notion",
-                    "emotion_tone": "curious",
-                    "confidence": 0.5,
-                    "source_memory_ids": ["m1"],
-                    "created": "2026-03-01T00:00:00+00:00",
-                    "last_reinforced": "2026-03-01T00:00:00+00:00",
-                }
-            ]
-        }),
+        json.dumps(
+            {
+                "notions": [
+                    {
+                        "id": "notion_list",
+                        "label": "list notion",
+                        "emotion_tone": "curious",
+                        "confidence": 0.5,
+                        "source_memory_ids": ["m1"],
+                        "created": "2026-03-01T00:00:00+00:00",
+                        "last_reinforced": "2026-03-01T00:00:00+00:00",
+                    }
+                ]
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -541,21 +584,25 @@ def test_0009_notion_meta_fields_converts_legacy_list_to_flat_dict(
 def test_0009_notion_meta_fields_legacy_list_handles_missing_id(
     tmp_path: Path,
 ) -> None:
-    migration_mod = importlib.import_module("ego_mcp.migrations.0009_notion_meta_fields")
+    migration_mod = importlib.import_module(
+        "ego_mcp.migrations.0009_notion_meta_fields"
+    )
     notions_file = tmp_path / "notions.json"
     notions_file.write_text(
-        json.dumps({
-            "notions": [
-                {
-                    "label": "no id notion",
-                    "emotion_tone": "curious",
-                    "confidence": 0.5,
-                    "source_memory_ids": ["m1"],
-                    "created": "2026-03-01T00:00:00+00:00",
-                    "last_reinforced": "2026-03-01T00:00:00+00:00",
-                }
-            ]
-        }),
+        json.dumps(
+            {
+                "notions": [
+                    {
+                        "label": "no id notion",
+                        "emotion_tone": "curious",
+                        "confidence": 0.5,
+                        "source_memory_ids": ["m1"],
+                        "created": "2026-03-01T00:00:00+00:00",
+                        "last_reinforced": "2026-03-01T00:00:00+00:00",
+                    }
+                ]
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -570,23 +617,27 @@ def test_0009_notion_meta_fields_legacy_list_handles_missing_id(
 def test_0009_notion_meta_fields_converts_legacy_list_even_when_all_have_meta_fields(
     tmp_path: Path,
 ) -> None:
-    migration_mod = importlib.import_module("ego_mcp.migrations.0009_notion_meta_fields")
+    migration_mod = importlib.import_module(
+        "ego_mcp.migrations.0009_notion_meta_fields"
+    )
     notions_file = tmp_path / "notions.json"
     notions_file.write_text(
-        json.dumps({
-            "notions": [
-                {
-                    "id": "notion_list",
-                    "label": "list notion",
-                    "emotion_tone": "curious",
-                    "confidence": 0.5,
-                    "source_memory_ids": ["m1"],
-                    "created": "2026-03-01T00:00:00+00:00",
-                    "last_reinforced": "2026-03-01T00:00:00+00:00",
-                    "meta_fields": {"note": {"type": "text", "value": "existing"}},
-                }
-            ]
-        }),
+        json.dumps(
+            {
+                "notions": [
+                    {
+                        "id": "notion_list",
+                        "label": "list notion",
+                        "emotion_tone": "curious",
+                        "confidence": 0.5,
+                        "source_memory_ids": ["m1"],
+                        "created": "2026-03-01T00:00:00+00:00",
+                        "last_reinforced": "2026-03-01T00:00:00+00:00",
+                        "meta_fields": {"note": {"type": "text", "value": "existing"}},
+                    }
+                ]
+            }
+        ),
         encoding="utf-8",
     )
 

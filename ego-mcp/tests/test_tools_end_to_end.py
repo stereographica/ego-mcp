@@ -5,12 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterator
+from dataclasses import fields
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+import ego_mcp._server_context as context_mod
+import ego_mcp._server_runtime as runtime_mod
 import ego_mcp.server as server_mod
 from ego_mcp import timezone_utils
 from ego_mcp._server_param_validation import InvalidParameterError
@@ -19,18 +22,6 @@ from ego_mcp.desire_catalog import desire_catalog_settings_path
 from ego_mcp.memory import MemoryStore
 from ego_mcp.notion import NotionStore
 from ego_mcp.types import LinkType, Notion
-
-GLOBALS = (
-    "_config",
-    "_memory",
-    "_desire",
-    "_episodes",
-    "_consolidation",
-    "_workspace_sync",
-    "_notions",
-    "_impulse",
-    "_signal_cache",
-)
 
 
 class HashProvider:
@@ -55,21 +46,21 @@ def config(
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setenv("EGO_MCP_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("EGO_MCP_WORKSPACE_DIR", str(workspace))
-    for name in GLOBALS:
-        monkeypatch.setattr(server_mod, name, None)
+    for field in fields(runtime_mod.current):
+        monkeypatch.setattr(runtime_mod.current, field.name, None)
     monkeypatch.setattr(
         server_mod, "create_embedding_provider", lambda _config: HashProvider()
     )
     loaded = EgoConfig.from_env()
     server_mod.init_server(loaded)
     yield loaded
-    server_mod._get_memory().close()
+    runtime_mod.get_memory().close()
 
 
 @pytest.fixture
 def memory(config: EgoConfig) -> MemoryStore:
     del config
-    return server_mod._get_memory()
+    return runtime_mod.get_memory()
 
 
 async def call(tool: str, **args: Any) -> str:
@@ -184,9 +175,7 @@ async def test_forget_removes_every_copy_of_the_text(
     config: EgoConfig, workspace: Path
 ) -> None:
     secret = "a thought that should be gone"
-    memory_id = await remember(
-        secret, category="introspection", shared_with="Alice"
-    )
+    memory_id = await remember(secret, category="introspection", shared_with="Alice")
     files = [path for path in workspace.rglob("*") if path.is_file()]
     assert any(secret in path.read_text() for path in files)
 
@@ -194,7 +183,7 @@ async def test_forget_removes_every_copy_of_the_text(
 
     files = [path for path in workspace.rglob("*") if path.is_file()]
     assert not any(secret in path.read_text() for path in files)
-    episodes = await server_mod._get_episodes().list_episodes()
+    episodes = await runtime_mod.get_episodes().list_episodes()
     assert len(episodes) == 1
     assert secret not in episodes[0].summary
     assert "Alice" in episodes[0].summary
@@ -206,7 +195,7 @@ async def test_forget_keeps_a_newer_monologue(config: EgoConfig) -> None:
 
     await call("forget", memory_id=older)
 
-    sync = server_mod._get_workspace_sync()
+    sync = runtime_mod.get_workspace_sync()
     assert sync is not None
     latest, _updated = sync.read_latest_monologue()
     assert latest == "newer introspection"
@@ -219,10 +208,14 @@ async def test_forget_leaves_no_reference_to_the_memory(memory: MemoryStore) -> 
     memory._ensure_connected().update(
         ids=[kept],
         metadatas=[
-            {"linked_ids": json.dumps([{"target_id": forgotten, "link_type": "related"}])}
+            {
+                "linked_ids": json.dumps(
+                    [{"target_id": forgotten, "link_type": "related"}]
+                )
+            }
         ],
     )
-    notions = server_mod._get_notion_store()
+    notions = runtime_mod.get_notion_store()
     notions.save(Notion(id="n1", label="note", source_memory_ids=[forgotten, kept]))
 
     await call("forget", memory_id=forgotten)
@@ -287,7 +280,7 @@ async def test_deleted_notion_does_not_come_back(
 ) -> None:
     await _linked_cluster(memory)
     await call("consolidate")
-    notions = server_mod._get_notion_store()
+    notions = runtime_mod.get_notion_store()
     (notion,) = notions.list_all()
 
     await call("curate_notions", action="delete", notion_id=notion.id)
@@ -304,7 +297,7 @@ async def test_deleted_notion_does_not_come_back(
 
 async def test_merge_explains_why_nothing_was_merged(config: EgoConfig) -> None:
     del config
-    notions = server_mod._get_notion_store()
+    notions = runtime_mod.get_notion_store()
     notions.save(Notion(id="n1", label="one"))
 
     missing = await call(
@@ -333,8 +326,8 @@ async def test_person_backfill_reaches_every_memory(
         documents=[f"text {index}" for index in range(120)],
         metadatas=[{"timestamp": old, "emotion": "calm"} for _ in ids],
     )
-    episode = await server_mod._get_episodes().create(ids, "shared")
-    server_mod._relationship_store(config).add_shared_episode("alice", episode.id)
+    episode = await runtime_mod.get_episodes().create(ids, "shared")
+    context_mod._relationship_store(config).add_shared_episode("alice", episode.id)
 
     reports = [await call("consolidate") for _ in range(3)]
 
@@ -399,7 +392,7 @@ async def test_emotion_layers_cover_their_whole_period(memory: MemoryStore) -> N
 
 
 async def test_wake_up_resolves_the_companion_alias(config: EgoConfig) -> None:
-    store = server_mod._relationship_store(config)
+    store = context_mod._relationship_store(config)
     store.update("alice", {"name": "Alice", "aliases": [config.companion_name]})
     store.add_interaction("alice", timezone_utils.now().isoformat(), tone="calm")
 
@@ -421,7 +414,7 @@ async def test_introspect_passes_emergent_directions(
 
     monkeypatch.setattr("ego_mcp._server_surface_core.blend_desires", record)
     monkeypatch.setattr(
-        server_mod._get_desire(), "emergent_directions", lambda: {"x": "rising"}
+        runtime_mod.get_desire(), "emergent_directions", lambda: {"x": "rising"}
     )
     await call("introspect")
     assert received["emergent_directions"] == {"x": "rising"}

@@ -18,12 +18,14 @@ def _load_relationship_payload(data_dir: Path) -> dict[str, dict[str, object]]:
         return {}
     try:
         payload = json.loads(relationship_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return {}
     if not isinstance(payload, dict):
         return {}
     return {
-        person: raw for person, raw in payload.items() if isinstance(person, str) and isinstance(raw, dict)
+        person: raw
+        for person, raw in payload.items()
+        if isinstance(person, str) and isinstance(raw, dict)
     }
 
 
@@ -48,11 +50,15 @@ def _load_person_memory_ids(data_dir: Path) -> dict[str, set[str]]:
         episode_ids = raw.get("shared_episode_ids", [])
         if not isinstance(episode_ids, list):
             continue
-        normalized_episode_ids = [episode_id for episode_id in episode_ids if isinstance(episode_id, str)]
+        normalized_episode_ids = [
+            episode_id for episode_id in episode_ids if isinstance(episode_id, str)
+        ]
         if not normalized_episode_ids:
             continue
         try:
-            rows = collection.get(ids=normalized_episode_ids, include=["documents", "metadatas"])
+            rows = collection.get(
+                ids=normalized_episode_ids, include=["documents", "metadatas"]
+            )
         except Exception:
             continue
         metadatas = rows.get("metadatas", [])

@@ -49,7 +49,9 @@ class TestBuildMatchQuery:
 
         assert len(clauses) == 64
         assert len(set(clauses)) == 64
-        assert all(clause.startswith('"') and clause.endswith('"') for clause in clauses)
+        assert all(
+            clause.startswith('"') and clause.endswith('"') for clause in clauses
+        )
 
     def test_at_or_below_cap_is_not_sampled(self) -> None:
         # "abcdefghij" -> 8 unique trigrams, well under the cap.

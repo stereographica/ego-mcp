@@ -17,6 +17,7 @@ from ego_mcp._server_surface_core import _handle_introspect
 from ego_mcp.config import EgoConfig
 from ego_mcp.derived import stagnation as stagnation_lens
 from ego_mcp.derived.contract import DerivedFile, DerivedReader, write_lens_file
+from ego_mcp.desire_catalog import default_desire_catalog
 from ego_mcp.notion import NotionStore
 from ego_mcp.relationship import RelationshipStore
 from ego_mcp.types import Memory, Notion
@@ -58,8 +59,13 @@ class _FakeMemory:
     async def get_by_id(self, memory_id: str) -> Memory | None:
         return self.by_id.get(memory_id)
 
+    def private_ids(self, _memory_ids: list[str]) -> set[str]:
+        return set()
+
 
 class _FakeDesire:
+    catalog = default_desire_catalog()
+
     def emergent_directions(self) -> dict[str, str]:
         return {}
 
@@ -101,8 +107,8 @@ def _surface_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
         return {}, {}, {}
 
-    monkeypatch.setattr(core_mod, "_relationship_snapshot_override", fake_relationship)
-    monkeypatch.setattr(core_mod, "_derive_desire_modulation_override", fake_modulation)
+    monkeypatch.setattr(core_mod, "_relationship_snapshot", fake_relationship)
+    monkeypatch.setattr(core_mod, "_derive_desire_modulation", fake_modulation)
     monkeypatch.setattr(timezone_utils, "now", lambda: NOW)
     reset_tool_metadata()
 
@@ -166,9 +172,7 @@ EXPECTED_HOLES_SECTION = (
 
 
 @pytest.fixture
-def holes_world(
-    config: EgoConfig, notion_store: NotionStore
-) -> _FakeMemory:
+def holes_world(config: EgoConfig, notion_store: NotionStore) -> _FakeMemory:
     RelationshipStore(config.data_dir / "relationships" / "models.json").update(
         "alice", {"name": "Alice"}
     )
@@ -331,8 +335,7 @@ class TestDriftLandscape:
         result = await run_introspect(config)
 
         assert (
-            '- "Third" confidence: 0.7 — unrevisited for a while. Still true?'
-            in result
+            '- "Third" confidence: 0.7 — unrevisited for a while. Still true?' in result
         )
 
     @pytest.mark.asyncio
@@ -650,8 +653,7 @@ def stagnation_item(band: str) -> dict[str, Any]:
 
 
 BRIDGE_LINE = (
-    "Some of this might be worth bringing to TestUser "
-    "rather than turning over alone."
+    "Some of this might be worth bringing to TestUser rather than turning over alone."
 )
 
 
@@ -676,9 +678,7 @@ class TestStagnationBridge:
         notion_store: NotionStore,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        monkeypatch.setattr(
-            stagnation_lens, "STAGNATION_MODULATION_ENABLED", True
-        )
+        monkeypatch.setattr(stagnation_lens, "STAGNATION_MODULATION_ENABLED", True)
         write_items(
             config.data_dir,
             "stagnation",
@@ -698,9 +698,7 @@ class TestStagnationBridge:
         notion_store: NotionStore,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        monkeypatch.setattr(
-            stagnation_lens, "STAGNATION_MODULATION_ENABLED", True
-        )
+        monkeypatch.setattr(stagnation_lens, "STAGNATION_MODULATION_ENABLED", True)
         write_items(
             config.data_dir, "stagnation", [stagnation_item("stuck")], ttl_hours=36.0
         )
@@ -716,9 +714,7 @@ class TestStagnationBridge:
         notion_store: NotionStore,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        monkeypatch.setattr(
-            stagnation_lens, "STAGNATION_MODULATION_ENABLED", True
-        )
+        monkeypatch.setattr(stagnation_lens, "STAGNATION_MODULATION_ENABLED", True)
         write_items(
             config.data_dir,
             "stagnation",
@@ -737,9 +733,7 @@ class TestStagnationBridge:
         notion_store: NotionStore,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        monkeypatch.setattr(
-            stagnation_lens, "STAGNATION_MODULATION_ENABLED", True
-        )
+        monkeypatch.setattr(stagnation_lens, "STAGNATION_MODULATION_ENABLED", True)
         baseline = await run_introspect(config)
 
         write_items(

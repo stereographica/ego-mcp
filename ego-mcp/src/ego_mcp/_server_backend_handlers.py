@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import logging
-from datetime import datetime
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from ego_mcp import timezone_utils
 from ego_mcp._log_privacy import mark_private_text
-from ego_mcp._memory_serialization import join_names
-from ego_mcp._server_context import _derived_reader, _relationship_store
+from ego_mcp._server_context import _relationship_store
 from ego_mcp._server_emotion_formatting import (
     _quote_memory,
     _relative_time,
@@ -24,20 +21,11 @@ from ego_mcp._server_runtime import (
 )
 from ego_mcp._server_tools import _FIELD_ALIASES
 from ego_mcp.config import EgoConfig
-from ego_mcp.consolidation import ConsolidationEngine
-from ego_mcp.derived.co_retrieval import (
-    CO_RETRIEVAL_MAX_LINKED,
-)
-from ego_mcp.derived.co_retrieval import LENS_NAME as CO_RETRIEVAL_LENS_NAME
 from ego_mcp.episode import EpisodeStore
 from ego_mcp.memory import MemoryStore
 from ego_mcp.notion import (
-    DeadLink,
     NotionStore,
-    find_dead_links,
-    generate_notion_from_cluster,
-    infer_person_id,
-    is_ephemeral_cluster,
+    meta_suffix,
 )
 from ego_mcp.preciousness import (
     PRECIOUS_ACCESS_MIN,
@@ -46,45 +34,14 @@ from ego_mcp.preciousness import (
     is_precious,
 )
 from ego_mcp.relationship import RelationshipStore
-from ego_mcp.ripening import feed_ripening_questions
 from ego_mcp.scaffolds import (
     SCAFFOLD_CURATE_NOTIONS,
     compose_response,
 )
 from ego_mcp.self_model import SelfModelStore, _clamp_question_importance
-from ego_mcp.types import LinkType, Memory, MetaField
+from ego_mcp.types import LinkType, Memory, MetaField, Notion
 
 logger = logging.getLogger(__name__)
-_MAX_BACKFILL_PER_RUN = 50
-
-#: Unlinked co-retrieval pairs offered in one consolidate response (P1 D3).
-CO_RETRIEVAL_PRESENT_MAX = 3
-
-_relative_time_override: Callable[[str, datetime | None], str] | None = None
-_last_tool_context: dict[str, dict[str, object]] = {}
-
-
-def configure_overrides(
-    *,
-    relative_time: Callable[[str, datetime | None], str] | None = None,
-) -> None:
-    """Configure callables used for test-time override injection."""
-    global _relative_time_override
-    _relative_time_override = relative_time
-
-
-def _call_relative_time(timestamp: str, now: datetime | None = None) -> str:
-    if _relative_time_override is not None:
-        return _relative_time_override(timestamp, now)
-    return _relative_time(timestamp, now=now)
-
-
-def _set_tool_context(name: str, context: dict[str, object]) -> None:
-    _last_tool_context[name] = dict(context)
-
-
-def pop_tool_context(name: str) -> dict[str, object]:
-    return _last_tool_context.pop(name, {})
 
 
 def _preciousness_signature(memory: Memory) -> str | None:
@@ -165,389 +122,6 @@ def _forget_scaffold_for_memory(memory_store: MemoryStore, deleted: Memory) -> s
     )
 
 
-def _load_person_memory_ids(memory: MemoryStore) -> dict[str, set[str]]:
-    person_memory_ids: dict[str, set[str]] = {}
-    if not hasattr(memory, "data_dir") or not hasattr(memory, "get_client"):
-        return person_memory_ids
-    relationships_path = Path(memory.data_dir) / "relationships" / "models.json"
-    try:
-        raw_payload = json.loads(relationships_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        raw_payload = {}
-    if not isinstance(raw_payload, dict):
-        raw_payload = {}
-
-    try:
-        collection = memory.get_client().get_or_create_collection(name="ego_episodes")
-    except Exception:
-        collection = None
-
-    for person, raw in raw_payload.items():
-        if not isinstance(person, str) or not isinstance(raw, dict):
-            continue
-        episode_ids = raw.get("shared_episode_ids", [])
-        if not isinstance(episode_ids, list) or not episode_ids:
-            continue
-        if collection is None:
-            continue
-        try:
-            rows = collection.get(ids=episode_ids, include=["metadatas"])
-        except Exception:
-            continue
-        metadatas = rows.get("metadatas", [])
-        if not isinstance(metadatas, list):
-            continue
-        for metadata in metadatas:
-            if not isinstance(metadata, dict):
-                continue
-            raw_memory_ids = metadata.get("memory_ids", [])
-            if isinstance(raw_memory_ids, str):
-                try:
-                    memory_ids = json.loads(raw_memory_ids)
-                except json.JSONDecodeError:
-                    memory_ids = []
-            else:
-                memory_ids = raw_memory_ids
-            if not isinstance(memory_ids, list):
-                continue
-            person_memory_ids.setdefault(person, set()).update(
-                memory_id
-                for memory_id in memory_ids
-                if isinstance(memory_id, str) and memory_id
-            )
-    return person_memory_ids
-
-
-def _backfill_involved_persons(
-    memory: MemoryStore, person_memory_ids: dict[str, set[str]]
-) -> int:
-    """Fill involved_person_ids of shared memories that lack it, a batch per run."""
-    persons_by_memory: dict[str, set[str]] = {}
-    for person_id, memory_ids in person_memory_ids.items():
-        for memory_id in memory_ids:
-            persons_by_memory.setdefault(memory_id, set()).add(person_id)
-    if not persons_by_memory:
-        return 0
-
-    collection = memory._ensure_connected()
-    stored = collection.get(ids=sorted(persons_by_memory), include=["metadatas"])
-    # Skip the filled ones before cutting the batch, so every run makes progress.
-    pending = [
-        memory_id
-        for memory_id, metadata in zip(stored["ids"], stored["metadatas"])
-        if not metadata.get("involved_person_ids")
-    ][:_MAX_BACKFILL_PER_RUN]
-    if not pending:
-        return 0
-    collection.update(
-        ids=pending,
-        metadatas=[
-            {"involved_person_ids": join_names(sorted(persons_by_memory[memory_id]))}
-            for memory_id in pending
-        ],
-    )
-    return len(pending)
-
-
-def _coretrieval_pair(item: dict[str, Any]) -> tuple[str, str] | None:
-    """Return the two memory ids of a co-retrieval item, or ``None`` if malformed."""
-    if not isinstance(item.get("key"), str) or not item["key"]:
-        return None
-    memory_ids = item.get("memory_ids")
-    if not isinstance(memory_ids, list) or len(memory_ids) != 2:
-        return None
-    first, second = memory_ids
-    if not isinstance(first, str) or not isinstance(second, str):
-        return None
-    if not first or not second:
-        return None
-    return first, second
-
-
-async def _coretrieval_still_linked(
-    memory: MemoryStore, first: str, second: str
-) -> bool:
-    """Return whether the two memories are still linked *now*.
-
-    The batch classified the pair as ``linked`` up to 48 hours ago, and
-    ``consolidation.run()`` prunes links below 0.1 confidence earlier in this
-    same handler. ``bump_link_confidence`` re-creates a missing link, so
-    bumping without this check would silently resurrect a link that was just
-    pruned — or one the persona unlinked by hand.
-    """
-    source = await memory.get_by_id(first)
-    if source is None:
-        return False
-    return any(link.target_id == second for link in source.linked_ids)
-
-
-async def _handle_consolidate(
-    memory: MemoryStore,
-    consolidation: ConsolidationEngine,
-    config: EgoConfig | None = None,
-) -> str:
-    """Run memory consolidation."""
-    stats = await consolidation.run(memory)
-    created_notion_ids: list[str] = []
-    created_notion_confidences: dict[str, float] = {}
-    decayed_notion_ids: list[str] = []
-    pruned_notion_ids: list[str] = []
-    merged_notion_ids: list[str] = []
-    notion_links_created = 0
-    try:
-        notion_store = get_notion_store()
-    except Exception:
-        notion_store = None
-    if notion_store is not None:
-        person_memory_ids = _load_person_memory_ids(memory)
-        existing_clusters = {
-            tuple(sorted(notion.source_memory_ids)) for notion in notion_store.list_all()
-        }
-        for cluster in stats.detected_clusters:
-            normalized_cluster = tuple(sorted(cluster))
-            if normalized_cluster in existing_clusters:
-                continue
-            if notion_store.was_deleted(normalized_cluster):
-                continue
-            cluster_memories = [
-                loaded
-                for memory_id in normalized_cluster
-                for loaded in [await memory.get_by_id(memory_id)]
-                if loaded is not None
-            ]
-            if len(cluster_memories) < 3:
-                continue
-            if is_ephemeral_cluster(cluster_memories):
-                continue
-            notion = generate_notion_from_cluster(cluster_memories)
-            notion.person_id = infer_person_id(notion.source_memory_ids, person_memory_ids)
-            notion_store.save(notion)
-            created_notion_ids.append(notion.id)
-            created_notion_confidences[notion.id] = notion.confidence
-            existing_clusters.add(normalized_cluster)
-        for notion_id, outcome in notion_store.apply_time_decay():
-            if outcome == "decayed":
-                decayed_notion_ids.append(notion_id)
-                loaded_notion = notion_store.get_by_id(notion_id)
-                if loaded_notion is not None:
-                    created_notion_confidences[loaded_notion.id] = loaded_notion.confidence
-            elif outcome == "pruned":
-                pruned_notion_ids.append(notion_id)
-        for component in notion_store.find_duplicate_components():
-            notions = [
-                notion
-                for notion_id in component
-                for notion in [notion_store.get_by_id(notion_id)]
-                if notion is not None
-            ]
-            if len(notions) < 2:
-                continue
-            ordered = sorted(
-                notions,
-                key=lambda notion: (
-                    -notion.confidence,
-                    -notion.reinforcement_count,
-                    notion.created,
-                    notion.id,
-                ),
-            )
-            keep = ordered[0]
-            for absorb in ordered[1:]:
-                merged = notion_store.merge_notions(keep.id, absorb.id)
-                if merged is not None:
-                    keep = merged
-                    merged_notion_ids.append(absorb.id)
-                    created_notion_confidences[keep.id] = keep.confidence
-        notion_links_created = notion_store.auto_link_notions()
-    # Person backfill: fill involved_person_ids for memories linked via shared_episode_ids
-    try:
-        _backfilled_count = _backfill_involved_persons(
-            memory, _load_person_memory_ids(memory)
-        )
-    except Exception:
-        logger.warning("Person backfill failed", exc_info=True)
-        _backfilled_count = 0
-
-    # Dead link detection (skip if workspace_dir is not configured)
-    dead_links: list[DeadLink] = []
-    if config is not None and config.workspace_dir is not None and notion_store is not None:
-        try:
-            dead_links = find_dead_links(notion_store, config.workspace_dir)
-        except Exception:
-            pass
-
-    dead_links_file_path = sum(1 for dl in dead_links if dl.link_type == "file_path")
-    dead_links_notion_ids = sum(1 for dl in dead_links if dl.link_type == "notion_ids")
-    ripening_fed_questions = 0
-    ripening_deposits = 0
-    if config is not None:
-        ripening_stats = await feed_ripening_questions(
-            SelfModelStore(config.data_dir / "self_model.json"),
-            memory,
-            notion_store,
-        )
-        ripening_fed_questions = ripening_stats.fed_questions
-        ripening_deposits = ripening_stats.deposits
-
-    # P1 D3: strengthen the pairs that keep arriving together and already have a
-    # link; offer the unlinked ones. Whether to connect them stays with the persona.
-    coretrieval_bumped = 0
-    coretrieval_skipped_unlinked = 0
-    coretrieval_skipped_linked = 0
-    coretrieval_presented: list[tuple[Memory, Memory, str]] = []
-    if config is not None:
-        try:
-            now = timezone_utils.now()
-            reader = _derived_reader(config)
-            coretrieval_items = reader.items(CO_RETRIEVAL_LENS_NAME, now=now)
-            linked_items = [
-                item for item in coretrieval_items if item.get("kind") == "linked"
-            ][:CO_RETRIEVAL_MAX_LINKED]
-            for item in linked_items:
-                pair = _coretrieval_pair(item)
-                if pair is None:
-                    continue
-                if not await _coretrieval_still_linked(memory, pair[0], pair[1]):
-                    # The link is gone since the batch ran (pruned here, or
-                    # unlinked by hand). Do not bump, and do not mark either:
-                    # the next batch reclassifies the pair as unlinked and it
-                    # can then be offered rather than silently re-linked.
-                    coretrieval_skipped_unlinked += 1
-                    continue
-                if await memory.bump_link_confidence(pair[0], pair[1], delta=0.1):
-                    coretrieval_bumped += 1
-                reader.mark_surfaced(str(item["key"]), now=now)
-            unlinked_items = [
-                item for item in coretrieval_items if item.get("kind") == "unlinked"
-            ][:CO_RETRIEVAL_PRESENT_MAX]
-            for item in unlinked_items:
-                pair = _coretrieval_pair(item)
-                if pair is None:
-                    continue
-                if await _coretrieval_still_linked(memory, pair[0], pair[1]):
-                    # The batch saw no link up to 48 hours ago, but there is
-                    # one now — linked by hand, or by ``consolidation.run()``
-                    # earlier in this very handler. Offering a connection that
-                    # already exists is noise, so neither present nor mark:
-                    # the next batch reclassifies the pair as linked.
-                    coretrieval_skipped_linked += 1
-                    continue
-                key = str(item["key"])
-                first = await memory.get_by_id(pair[0])
-                second = await memory.get_by_id(pair[1])
-                # Mark either way: a pair whose memory is gone was consumed too.
-                reader.mark_surfaced(key, now=now)
-                if first is not None and second is not None:
-                    coretrieval_presented.append((first, second, key))
-        except Exception:
-            pass
-
-    update_tool_metadata(
-        consolidation_replay_events=stats.replay_events,
-        consolidation_new_links=stats.link_updates,
-        consolidation_coactivation_updates=stats.coactivation_updates,
-        consolidation_pruned_links=stats.pruned_links,
-        consolidation_link_types=json.dumps(
-            {
-                "replay": max(
-                    0,
-                    stats.link_updates
-                    - stats.emotion_links
-                    - stats.theme_links
-                    - stats.cross_category_links,
-                ),
-                "emotion": stats.emotion_links,
-                "theme": stats.theme_links,
-                "cross_category": stats.cross_category_links,
-            },
-            sort_keys=True,
-        ),
-        notion_created=",".join(created_notion_ids) if created_notion_ids else None,
-        notion_confidence=max(created_notion_confidences.values())
-        if created_notion_confidences
-        else None,
-        notion_confidences=json.dumps(created_notion_confidences, sort_keys=True)
-        if created_notion_confidences
-        else None,
-        notion_decayed=",".join(decayed_notion_ids) if decayed_notion_ids else None,
-        notion_pruned=",".join(pruned_notion_ids) if pruned_notion_ids else None,
-        notion_merged=",".join(merged_notion_ids) if merged_notion_ids else None,
-        notion_links_created=notion_links_created or None,
-        person_backfilled=_backfilled_count or None,
-        dead_links_file_path=dead_links_file_path or None,
-        dead_links_notion_ids=dead_links_notion_ids or None,
-        ripening_fed_questions=ripening_fed_questions,
-        ripening_deposits=ripening_deposits,
-        coretrieval_bumped=coretrieval_bumped,
-        coretrieval_skipped_unlinked=coretrieval_skipped_unlinked or None,
-        coretrieval_skipped_linked=coretrieval_skipped_linked or None,
-        coretrieval_presented=(
-            json.dumps([key for _first, _second, key in coretrieval_presented])
-            if coretrieval_presented
-            else None
-        ),
-    )
-    base = (
-        f"Consolidation complete. "
-        f"Replayed {stats.replay_events} events, "
-        f"updated {stats.coactivation_updates} co-activations, "
-        f"created {stats.link_updates} links, "
-        f"refreshed {stats.refreshed_memories} memories."
-    )
-    if created_notion_ids:
-        base += f" Created {len(created_notion_ids)} notion(s)."
-    if decayed_notion_ids:
-        base += f" Decayed {len(decayed_notion_ids)} notion(s)."
-    if pruned_notion_ids:
-        base += f" Pruned {len(pruned_notion_ids)} notion(s)."
-    if merged_notion_ids:
-        base += f" Merged {len(merged_notion_ids)} duplicate(s)."
-    if notion_links_created:
-        base += f" Linked {notion_links_created} notion pair(s)."
-    if _backfilled_count:
-        base += f" Backfilled involved_person_ids for {_backfilled_count} memory(s)."
-    if ripening_deposits:
-        base += "\nA few resting questions gathered company."
-    if dead_links:
-        dead_link_lines = []
-        for dl in dead_links:
-            targets = ", ".join(dl.dead_targets)
-            dead_link_lines.append(
-                f"  {dl.notion_id}.{dl.meta_key} ({dl.link_type}): {targets}"
-            )
-        base += f"\nDead links found ({len(dead_links)}):\n" + "\n".join(dead_link_lines)
-    if coretrieval_presented:
-        # Before the merge block on purpose: merge asks "is this the same thing",
-        # co-retrieval asks "is there a relation" — two different questions (P1 D3).
-        coretrieval_lines = [
-            f'- [{first.id}] "{_quote_memory(first, 60)}" <-> '
-            f'[{second.id}] "{_quote_memory(second, 60)}"'
-            for first, second, _key in coretrieval_presented
-        ]
-        base += (
-            "\nSome memories keep surfacing together, unlinked:\n"
-            + "\n".join(coretrieval_lines)
-            + "\nIf they belong together, link_memories can say how."
-            " If not, leaving them apart is fine."
-        )
-    if not stats.merge_candidates:
-        return base
-
-    lines = [base, f"Found {len(stats.merge_candidates)} near-duplicate pair(s):"]
-    for candidate in stats.merge_candidates:
-        similarity = max(0.0, min(1.0, 1.0 - candidate.distance))
-        lines.append(
-            f"- {candidate.memory_a_id} <-> {candidate.memory_b_id} "
-            f"(similarity: {similarity:.2f})"
-        )
-        lines.append(f"  A: {candidate.snippet_a}")
-        lines.append(f"  B: {candidate.snippet_b}")
-    lines.append("")
-    lines.append("Review each pair with recall. If one is redundant, use forget to remove it.")
-    lines.append("If both have value, consider which perspective to keep.")
-    return "\n".join(lines)
-
-
 async def _drop_references(deleted: Memory) -> None:
     """Remove what notions and episodes still hold of a forgotten memory."""
     try:
@@ -575,13 +149,15 @@ async def _handle_forget(memory: MemoryStore, args: dict[str, Any]) -> str:
         try:
             removed = sync.remove_memory(memory_id, deleted.content)
             if removed:
-                sync_note = "\nWorkspace sync: removed matching entries from memory logs."
+                sync_note = (
+                    "\nWorkspace sync: removed matching entries from memory logs."
+                )
         except OSError as exc:
             logger.warning("Workspace memory removal failed: %s", exc)
 
     await _drop_references(deleted)
 
-    age = _call_relative_time(deleted.timestamp)
+    age = _relative_time(deleted.timestamp)
     snippet = _quote_memory(deleted, 120)
     data = (
         f"Forgot {deleted.id} [{age}]\n"
@@ -695,6 +271,73 @@ def _update_unresolved_questions_from_list(
     )
 
 
+def _hold_new_question(config: EgoConfig, store: SelfModelStore, value: Any) -> str:
+    """Hold a question, with whom it is shared and which one it replaces."""
+    if not isinstance(value, dict) or not str(value.get("question", "")).strip():
+        return 'new_question expects {"question": str, "importance": 1-5}.'
+    raw_importance = value.get("importance", 3)
+    importance = int(raw_importance) if isinstance(raw_importance, (int, float)) else 3
+    notes: list[str] = []
+
+    replaced_id = ""
+    replaced: dict[str, Any] | None = None
+    if isinstance(value.get("supersedes"), str):
+        replaced_id = value["supersedes"].strip()
+    if replaced_id:
+        replaced = next(
+            (entry for entry in store.get_question_log() if entry["id"] == replaced_id),
+            None,
+        )
+    if replaced is not None:
+        notes.append(f" It carries forward {replaced_id}.")
+
+    person_id: str | None = None
+    asked_with = value.get("with")
+    if isinstance(asked_with, str) and asked_with.strip():
+        relationships = _relationship_store(config)
+        asked_with = asked_with.strip()
+        person_id = relationships.resolve_person(asked_with) or asked_with
+        rel = relationships.get(person_id)
+        notes.append(f" Held with {rel.name if rel and rel.name else person_id}.")
+    elif replaced is not None and isinstance(replaced.get("person_id"), str):
+        person_id = replaced["person_id"] or None
+
+    if replaced_id and replaced is None:
+        notes.append(
+            f" (supersedes {replaced_id} not found — held as a fresh question.)"
+        )
+
+    question_id = store.add_question(
+        str(value["question"]).strip(),
+        importance,
+        person_id=person_id,
+        lineage=[*replaced.get("lineage", []), replaced_id] if replaced else [],
+    )
+    if replaced is not None:
+        store.resolve_question(replaced_id)
+    clamped = _clamp_question_importance(importance)
+    return f"Holding new question {question_id} (importance: {clamped})." + "".join(
+        notes
+    )
+
+
+def _resolve_question(store: SelfModelStore, value: Any) -> str:
+    if store.resolve_question(str(value)):
+        return f"Resolved question {value}."
+    return f"Question {value} not found or already resolved."
+
+
+def _change_question_importance(store: SelfModelStore, value: Any) -> str:
+    if not isinstance(value, dict):
+        return "question_importance expects {id, importance}."
+    question_id = str(value.get("id", ""))
+    if not question_id:
+        return "question_importance expects a non-empty id."
+    if store.update_question_importance(question_id, int(value.get("importance", 3))):
+        return f"Updated question importance for {question_id}."
+    return f"Question {question_id} not found."
+
+
 def _handle_update_self(config: EgoConfig, args: dict[str, Any]) -> str:
     """Update self model."""
     field_name = _SELF_FIELD_ALIASES.get(args["field"], args["field"])
@@ -702,79 +345,11 @@ def _handle_update_self(config: EgoConfig, args: dict[str, Any]) -> str:
     store = SelfModelStore(config.data_dir / "self_model.json")
 
     if field_name == "new_question":
-        if not isinstance(value, dict) or not str(value.get("question", "")).strip():
-            return 'new_question expects {"question": str, "importance": 1-5}.'
-        question = str(value["question"]).strip()
-        raw_importance = value.get("importance", 3)
-        importance = (
-            int(raw_importance) if isinstance(raw_importance, (int, float)) else 3
-        )
-        person_id: str | None = None
-        display_name: str | None = None
-        raw_with = value.get("with")
-        if isinstance(raw_with, str) and raw_with.strip():
-            requested_person = raw_with.strip()
-            relationship_store = _relationship_store(config)
-            resolved = relationship_store.resolve_person(requested_person)
-            person_id = resolved if resolved is not None else requested_person
-            rel = relationship_store.get(person_id)
-            display_name = rel.name if rel and rel.name else person_id
-
-        lineage: list[str] = []
-        supersedes_not_found = ""
-        carries_forward = ""
-        supersedes = value.get("supersedes")
-        if isinstance(supersedes, str) and supersedes.strip():
-            old_id = supersedes.strip()
-            old_entry = next(
-                (entry for entry in store.get_question_log() if entry["id"] == old_id),
-                None,
-            )
-            if old_entry is None:
-                supersedes_not_found = (
-                    f" (supersedes {old_id} not found — held as a fresh question.)"
-                )
-            else:
-                lineage = list(old_entry.get("lineage", [])) + [old_id]
-                if person_id is None:
-                    inherited_person = old_entry.get("person_id")
-                    if isinstance(inherited_person, str) and inherited_person:
-                        person_id = inherited_person
-                carries_forward = f" It carries forward {old_id}."
-
-        question_id = store.add_question(
-            question,
-            importance,
-            person_id=person_id,
-            lineage=lineage,
-        )
-        if carries_forward:
-            store.resolve_question(str(supersedes).strip())
-        clamped = _clamp_question_importance(importance)
-        response = f"Holding new question {question_id} (importance: {clamped})."
-        response += carries_forward
-        if display_name is not None:
-            response += f" Held with {display_name}."
-        response += supersedes_not_found
-        return response
-
+        return _hold_new_question(config, store, value)
     if field_name == "resolve_question":
-        question_id = str(value)
-        if store.resolve_question(question_id):
-            return f"Resolved question {question_id}."
-        return f"Question {question_id} not found or already resolved."
-
+        return _resolve_question(store, value)
     if field_name == "question_importance":
-        if not isinstance(value, dict):
-            return "question_importance expects {id, importance}."
-        question_id = str(value.get("id", ""))
-        if not question_id:
-            return "question_importance expects a non-empty id."
-        importance = value.get("importance", 3)
-        if store.update_question_importance(question_id, int(importance)):
-            return f"Updated question importance for {question_id}."
-        return f"Question {question_id} not found."
-
+        return _change_question_importance(store, value)
     if field_name == "unresolved_questions" and isinstance(value, list):
         return _update_unresolved_questions_from_list(store, value)
 
@@ -793,165 +368,180 @@ def _handle_update_self(config: EgoConfig, args: dict[str, Any]) -> str:
     return f"Updated self.{field_name}"
 
 
+def _list_notions(notion_store: NotionStore) -> str:
+    notions = sorted(
+        notion_store.list_all(),
+        key=lambda notion: (
+            -notion.confidence,
+            -notion.reinforcement_count,
+            notion.label,
+            notion.id,
+        ),
+    )
+    update_tool_metadata(curate_action="list")
+    if not notions:
+        return "No notions available."
+    lines = ["Notions:"]
+    for notion in notions[:15]:
+        lines.append(
+            f'- {notion.id}: "{notion.label}" '
+            f"conf={notion.confidence:.2f} reinf={notion.reinforcement_count} "
+            f"age={_relative_time(notion.created)} person={notion.person_id or '-'} "
+            f"related={len(notion.related_notion_ids)}{meta_suffix(notion)}"
+        )
+    return "\n".join(lines)
+
+
+def _delete_notion(
+    notion_store: NotionStore, notion_id: str, _args: dict[str, Any]
+) -> str:
+    if not notion_store.delete(notion_id):
+        return f"Notion not found: {notion_id}"
+    update_tool_metadata(curate_action="delete", curate_notion_id=notion_id)
+    return f"Deleted {notion_id}"
+
+
+def _merge_notion(
+    notion_store: NotionStore, notion_id: str, args: dict[str, Any]
+) -> str:
+    merge_into = str(args.get("merge_into", "")).strip()
+    if not merge_into:
+        return "merge_into is required for merge."
+    if merge_into == notion_id:
+        return f"Cannot merge {notion_id} into itself."
+    for required_id in (notion_id, merge_into):
+        if notion_store.get_by_id(required_id) is None:
+            return f"Notion not found: {required_id}"
+    person = args.get("person")
+    merged = notion_store.merge_notions(
+        merge_into,
+        notion_id,
+        person_id=person.strip() if isinstance(person, str) else None,
+    )
+    if merged is None:
+        return "Merge failed."
+    update_tool_metadata(curate_action="merge", curate_notion_id=notion_id)
+    return f"Merged {notion_id} into {merge_into}"
+
+
+def _relabel_notion(
+    notion_store: NotionStore, notion_id: str, args: dict[str, Any]
+) -> str:
+    new_label = str(args.get("new_label", "")).strip()
+    if not new_label:
+        return "new_label is required for relabel."
+    updates: dict[str, Any] = {"label": new_label}
+    if isinstance(args.get("person"), str):
+        updates["person_id"] = args["person"].strip()
+    if notion_store.update(notion_id, **updates) is None:
+        return f"Notion not found: {notion_id}"
+    update_tool_metadata(curate_action="relabel", curate_notion_id=notion_id)
+    return f"Renamed {notion_id} to {new_label}"
+
+
+_NOTION_ACTIONS: dict[str, Callable[[NotionStore, str, dict[str, Any]], str]] = {
+    "delete": _delete_notion,
+    "merge": _merge_notion,
+    "relabel": _relabel_notion,
+}
+
+
+def _curate_notions(
+    args: dict[str, Any], notion_store: NotionStore, config: EgoConfig | None
+) -> str:
+    action = str(args.get("action", "")).strip()
+    if action in ("add_meta", "update_meta", "remove_meta"):
+        return _curate_notion_meta(action, args, notion_store, config)
+    if action == "list":
+        return _list_notions(notion_store)
+    notion_id = str(args.get("notion_id", "")).strip()
+    if not notion_id:
+        return "notion_id is required."
+    handler = _NOTION_ACTIONS.get(action)
+    if handler is None:
+        return f"Unknown action: {action}"
+    return handler(notion_store, notion_id, args)
+
+
 def _handle_curate_notions(
     args: dict[str, Any],
     notion_store: NotionStore,
     config: EgoConfig | None = None,
 ) -> str:
-    def _compose(data: str) -> str:
-        return compose_response(data, SCAFFOLD_CURATE_NOTIONS)
-
-    action = str(args.get("action", "")).strip()
-
-    if action in ("add_meta", "update_meta", "remove_meta"):
-        return _handle_curate_notions_meta(action, args, notion_store, config)
-
-    if action == "list":
-        notions = sorted(
-            notion_store.list_all(),
-            key=lambda notion: (
-                -notion.confidence,
-                -notion.reinforcement_count,
-                notion.label,
-                notion.id,
-            ),
-        )
-        update_tool_metadata(curate_action=action)
-        if not notions:
-            return _compose("No notions available.")
-        lines = ["Notions:"]
-        for notion in notions[:15]:
-            person_label = notion.person_id or "-"
-            age = _call_relative_time(notion.created)
-            meta_parts = ", ".join(
-                f"{k}:{v['type']}" for k, v in notion.meta_fields.items()
-            )
-            meta_str = f" meta=[{meta_parts}]" if meta_parts else ""
-            lines.append(
-                f'- {notion.id}: "{notion.label}" '
-                f"conf={notion.confidence:.2f} reinf={notion.reinforcement_count} "
-                f"age={age} person={person_label} related={len(notion.related_notion_ids)}"
-                f"{meta_str}"
-            )
-        return _compose("\n".join(lines))
-
-    notion_id = str(args.get("notion_id", "")).strip()
-    if not notion_id:
-        return _compose("notion_id is required.")
-
-    if action == "delete":
-        if notion_store.delete(notion_id):
-            update_tool_metadata(curate_action=action, curate_notion_id=notion_id)
-            return _compose(f"Deleted {notion_id}")
-        return _compose(f"Notion not found: {notion_id}")
-
-    if action == "merge":
-        merge_into = str(args.get("merge_into", "")).strip()
-        if not merge_into:
-            return _compose("merge_into is required for merge.")
-        if merge_into == notion_id:
-            return _compose(f"Cannot merge {notion_id} into itself.")
-        for required_id in (notion_id, merge_into):
-            if notion_store.get_by_id(required_id) is None:
-                return _compose(f"Notion not found: {required_id}")
-        person_value = args.get("person")
-        person: str | None = None
-        if isinstance(person_value, str):
-            person = person_value.strip()
-        merged = notion_store.merge_notions(merge_into, notion_id, person_id=person)
-        if merged is None:
-            return _compose("Merge failed.")
-        update_tool_metadata(curate_action=action, curate_notion_id=notion_id)
-        return _compose(f"Merged {notion_id} into {merge_into}")
-
-    if action == "relabel":
-        new_label = str(args.get("new_label", "")).strip()
-        if not new_label:
-            return _compose("new_label is required for relabel.")
-        updates: dict[str, Any] = {"label": new_label}
-        person_value = args.get("person")
-        if isinstance(person_value, str):
-            updates["person_id"] = person_value.strip()
-        updated_notion = notion_store.update(notion_id, **updates)
-        if updated_notion is None:
-            return _compose(f"Notion not found: {notion_id}")
-        update_tool_metadata(curate_action=action, curate_notion_id=notion_id)
-        return _compose(f"Renamed {notion_id} to {new_label}")
-
-    return _compose(f"Unknown action: {action}")
+    """List, merge, relabel or delete notions, or edit their meta fields."""
+    return compose_response(
+        _curate_notions(args, notion_store, config), SCAFFOLD_CURATE_NOTIONS
+    )
 
 
-def _handle_curate_notions_meta(
+def _curate_notion_meta(
     action: str,
     args: dict[str, Any],
     notion_store: NotionStore,
     config: EgoConfig | None,
 ) -> str:
-    """Handle add_meta, update_meta, remove_meta actions."""
-    def _compose(data: str) -> str:
-        return compose_response(data, SCAFFOLD_CURATE_NOTIONS)
-
+    """Add, update or remove one meta field of a notion."""
     notion_id = str(args.get("notion_id", "")).strip()
     meta_key = str(args.get("meta_key", "")).strip()
-
     if not notion_id:
-        return _compose("Error: notion_id is required.")
+        return "Error: notion_id is required."
     if not meta_key:
-        return _compose("Error: meta_key is required.")
-
+        return "Error: meta_key is required."
     notion = notion_store.get_by_id(notion_id)
     if notion is None:
-        return _compose(f"Error: notion {notion_id} not found.")
-
-    if action == "add_meta":
-        meta_type = str(args.get("meta_type", "")).strip()
-        meta_value = args.get("meta_value")
-        if not meta_type:
-            return _compose("Error: meta_type is required for add_meta.")
-        if meta_value is None:
-            return _compose("Error: meta_value is required for add_meta.")
-
-        if meta_key in notion.meta_fields:
-            return _compose(f"Error: meta_field '{meta_key}' already exists. Use update_meta to modify.")
-
-        meta_field = _validate_and_build_meta_field(meta_type, meta_value, notion_store, config, owner_notion_id=notion_id)
-        if isinstance(meta_field, str):
-            return _compose(meta_field)
-
-        notion.meta_fields[meta_key] = meta_field
-        notion_store.update(notion_id, meta_fields=notion.meta_fields)
-        update_tool_metadata(curate_action=action, curate_notion_id=notion_id)
-        return _compose(f"Added meta_field '{meta_key}' to notion {notion_id}.")
-
-    if action == "update_meta":
-        meta_value = args.get("meta_value")
-        if meta_value is None:
-            return _compose("Error: meta_value is required for update_meta.")
-
-        if meta_key not in notion.meta_fields:
-            return _compose(f"Error: meta_field '{meta_key}' does not exist. Use add_meta to create.")
-
-        existing = notion.meta_fields[meta_key]
-        meta_type = existing["type"]
-        meta_field = _validate_and_build_meta_field(meta_type, meta_value, notion_store, config, owner_notion_id=notion_id)
-        if isinstance(meta_field, str):
-            return _compose(meta_field)
-
-        notion.meta_fields[meta_key] = meta_field
-        notion_store.update(notion_id, meta_fields=notion.meta_fields)
-        update_tool_metadata(curate_action=action, curate_notion_id=notion_id)
-        return _compose(f"Updated meta_field '{meta_key}' on notion {notion_id}.")
+        return f"Error: notion {notion_id} not found."
 
     if action == "remove_meta":
         if meta_key not in notion.meta_fields:
-            return _compose(f"Error: meta_field '{meta_key}' does not exist.")
-
+            return f"Error: meta_field '{meta_key}' does not exist."
         del notion.meta_fields[meta_key]
-        notion_store.update(notion_id, meta_fields=notion.meta_fields)
-        update_tool_metadata(curate_action=action, curate_notion_id=notion_id)
-        return _compose(f"Removed meta_field '{meta_key}' from notion {notion_id}.")
+        done = f"Removed meta_field '{meta_key}' from notion {notion_id}."
+    else:
+        meta_field = _requested_meta_field(action, args, notion, notion_store, config)
+        if isinstance(meta_field, str):
+            return meta_field
+        notion.meta_fields[meta_key] = meta_field
+        done = (
+            f"Added meta_field '{meta_key}' to notion {notion_id}."
+            if action == "add_meta"
+            else f"Updated meta_field '{meta_key}' on notion {notion_id}."
+        )
 
-    return _compose(f"Error: unknown action: {action}")
+    notion_store.update(notion_id, meta_fields=notion.meta_fields)
+    update_tool_metadata(curate_action=action, curate_notion_id=notion_id)
+    return done
+
+
+def _requested_meta_field(
+    action: str,
+    args: dict[str, Any],
+    notion: Notion,
+    notion_store: NotionStore,
+    config: EgoConfig | None,
+) -> MetaField | str:
+    """Build the field that add_meta or update_meta asks for, or say what is wrong."""
+    meta_key = str(args["meta_key"]).strip()
+    meta_type = str(args.get("meta_type", "")).strip()
+    if action == "add_meta" and not meta_type:
+        return "Error: meta_type is required for add_meta."
+    if args.get("meta_value") is None:
+        return f"Error: meta_value is required for {action}."
+    existing = notion.meta_fields.get(meta_key)
+    if action == "add_meta" and existing is not None:
+        return (
+            f"Error: meta_field '{meta_key}' already exists. Use update_meta to modify."
+        )
+    if action == "update_meta":
+        if existing is None:
+            return f"Error: meta_field '{meta_key}' does not exist. Use add_meta to create."
+        meta_type = existing["type"]
+    return _validate_and_build_meta_field(
+        meta_type,
+        args["meta_value"],
+        notion_store,
+        config,
+        owner_notion_id=notion.id,
+    )
 
 
 def _resolve_workspace_path(
@@ -1012,8 +602,7 @@ def _validate_and_build_meta_field(
     if meta_type == "notion_ids":
         if not isinstance(meta_value, list):
             return (
-                "Error: meta_value must be an array of notion_ids "
-                "for notion_ids type."
+                "Error: meta_value must be an array of notion_ids for notion_ids type."
             )
         validated_ids: list[str] = []
         for item in meta_value:

@@ -13,19 +13,9 @@ from ego_mcp.config import EgoConfig
 from ego_mcp.embedding import EgoEmbeddingFunction, EmbeddingProvider
 from ego_mcp.episode import EpisodeStore
 from ego_mcp.memory import MemoryStore
+from tests.fakes import FakeEmbeddingProvider
 
 chromadb = load_chromadb()
-
-
-class FakeEmbeddingProvider:
-    async def embed(self, texts: list[str]) -> list[list[float]]:
-        vectors: list[list[float]] = []
-        for text in texts:
-            seed = hash(text) % 1000
-            vec = [((seed + i) % 100) / 100.0 for i in range(64)]
-            norm = sum(x * x for x in vec) ** 0.5
-            vectors.append([x / norm for x in vec])
-        return vectors
 
 
 @pytest.fixture

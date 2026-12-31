@@ -109,7 +109,9 @@ def test_interval_ema_skips_unreadable_timestamps_and_sorts() -> None:
     assert interaction_interval_ema(log) == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize(("days", "band"), [(1.5, "usual"), (3.0, "quiet"), (5.0, "long")])
+@pytest.mark.parametrize(
+    ("days", "band"), [(1.5, "usual"), (3.0, "quiet"), (5.0, "long")]
+)
 def test_several_memories_of_one_talk_do_not_shorten_the_rhythm(
     days: float, band: str
 ) -> None:

@@ -98,12 +98,16 @@ async def test_sdk_wake_up_smoke(tmp_path: Path) -> None:
 
 
 @pytest.mark.anyio
-async def test_sdk_returns_tool_error_for_invalid_desire_catalog(tmp_path: Path) -> None:
+async def test_sdk_returns_tool_error_for_invalid_desire_catalog(
+    tmp_path: Path,
+) -> None:
     data_dir = tmp_path / "ego-data"
     settings_path = data_dir / "settings" / "desires.json"
     settings_path.parent.mkdir(parents=True, exist_ok=True)
     settings_path.write_text(
-        json.dumps({"version": 1, "fixed_desires": {}, "implicit_rules": [], "emergent": {}}),
+        json.dumps(
+            {"version": 1, "fixed_desires": {}, "implicit_rules": [], "emergent": {}}
+        ),
         encoding="utf-8",
     )
 
@@ -128,7 +132,9 @@ async def test_sdk_rejects_remember_without_emotion(tmp_path: Path) -> None:
 async def test_sdk_rejects_argument_of_the_wrong_type(tmp_path: Path) -> None:
     # The low-level SDK server does not check arguments, so ego-mcp has to.
     async with _open_session(tmp_path) as (session, _init):
-        result = await session.call_tool("recall", {"context": "x", "n_results": "many"})
+        result = await session.call_tool(
+            "recall", {"context": "x", "n_results": "many"}
+        )
 
         assert result.is_error is True
         text = _extract_texts(result)[0]

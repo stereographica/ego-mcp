@@ -21,10 +21,9 @@ from ego_mcp._server_surface_core import (
     _handle_pause,
     _handle_wake_up,
     _merge_topic_hints,
-    _parse_episode_time,
-    _sanitize_impulse_event,
 )
 from ego_mcp.config import EgoConfig
+from ego_mcp.desire_catalog import default_desire_catalog
 from ego_mcp.relationship import RelationshipStore
 from ego_mcp.self_model import SelfModelStore
 from ego_mcp.types import Emotion, Memory, Notion
@@ -55,67 +54,8 @@ def _override_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
         return {}, {}, {}
 
-    monkeypatch.setattr(core_mod, "_relationship_snapshot_override", fake_relationship_snapshot)
-    monkeypatch.setattr(core_mod, "_derive_desire_modulation_override", fake_derive)
-    monkeypatch.setattr(core_mod, "_get_body_state_override", lambda: {"time_phase": "morning"})
-
-
-class TestSanitizeImpulseEvent:
-    def test_empty_event_returns_false(self) -> None:
-        result = _sanitize_impulse_event({}, visible_boosts={"a": 0.1})
-        assert result == {"impulse_boost_triggered": False}
-
-    def test_empty_boosts_returns_false(self) -> None:
-        result = _sanitize_impulse_event({"x": 1}, visible_boosts={})
-        assert result == {"impulse_boost_triggered": False}
-
-    def test_visible_boosted_desire_returned(self) -> None:
-        result = _sanitize_impulse_event(
-            {"impulse_boosted_desire": "curiosity", "impulse_boost_triggered": True},
-            visible_boosts={"curiosity": 0.15},
-        )
-        assert result["impulse_boosted_desire"] == "curiosity"
-        assert result["impulse_boost_amount"] == 0.15
-
-    def test_filtered_desires_list(self) -> None:
-        result = _sanitize_impulse_event(
-            {"impulse_boosted_desires": "curiosity,expression"},
-            visible_boosts={"curiosity": 0.1, "expression": 0.2},
-        )
-        assert result.get("impulse_event_count") == 2
-        assert "curiosity" in str(result.get("impulse_boosted_desires", ""))
-
-    def test_invisible_desire_excluded(self) -> None:
-        result = _sanitize_impulse_event(
-            {"impulse_boosted_desires": "hidden_one"},
-            visible_boosts={"curiosity": 0.1},
-        )
-        assert result == {"impulse_boost_triggered": False}
-
-    def test_fallback_to_first_filtered_desire(self) -> None:
-        result = _sanitize_impulse_event(
-            {"impulse_boosted_desires": "curiosity"},
-            visible_boosts={"curiosity": 0.1},
-        )
-        assert result["impulse_boosted_desire"] == "curiosity"
-
-
-class TestParseEpisodeTime:
-    def test_valid_iso_timestamp(self) -> None:
-        result = _parse_episode_time("2026-01-15T10:00:00+00:00")
-        assert result is not None
-        assert result.tzinfo is not None
-
-    def test_naive_timestamp_gets_timezone(self) -> None:
-        result = _parse_episode_time("2026-01-15T10:00:00")
-        assert result is not None
-        assert result.tzinfo is not None
-
-    def test_invalid_returns_none(self) -> None:
-        assert _parse_episode_time("not-a-date") is None
-
-    def test_empty_returns_none(self) -> None:
-        assert _parse_episode_time("") is None
+    monkeypatch.setattr(core_mod, "_relationship_snapshot", fake_relationship_snapshot)
+    monkeypatch.setattr(core_mod, "_derive_desire_modulation", fake_derive)
 
 
 class TestMergeTopicHints:
@@ -129,7 +69,13 @@ class TestMergeTopicHints:
 
 class TestFormatAssociatedFromMap:
     def test_with_related_notions(self) -> None:
-        n1 = Notion(id="n1", label="A", emotion_tone=Emotion.CURIOUS, confidence=0.8, related_notion_ids=["n2"])
+        n1 = Notion(
+            id="n1",
+            label="A",
+            emotion_tone=Emotion.CURIOUS,
+            confidence=0.8,
+            related_notion_ids=["n2"],
+        )
         n2 = Notion(id="n2", label="B", emotion_tone=Emotion.CURIOUS, confidence=0.7)
         result = _format_associated_from_map(n1, {"n1": n1, "n2": n2}, limit=2)
         assert '"B"' in result
@@ -165,8 +111,11 @@ class TestHandlePause:
 
     def test_includes_convictions(self, monkeypatch: pytest.MonkeyPatch) -> None:
         conviction = Notion(
-            id="n1", label="Honesty matters", emotion_tone=Emotion.CALM,
-            confidence=0.95, reinforcement_count=10,
+            id="n1",
+            label="Honesty matters",
+            emotion_tone=Emotion.CALM,
+            confidence=0.95,
+            reinforcement_count=10,
         )
         mock_store = MagicMock()
         mock_store.list_all.return_value = [conviction]
@@ -187,7 +136,9 @@ class TestHandleConsiderThem:
         store = RelationshipStore(config.data_dir / "relationships" / "models.json")
         store.update("TestUser", {"sensitive_topics": ["family"]})
 
-        async def fake_tendency(_mem: object, _person: str) -> tuple[str, str, list[str], list[str]]:
+        async def fake_tendency(
+            _mem: object, _person: str
+        ) -> tuple[str, str, list[str], list[str]]:
             return "frequent", "warm", [], ["health"]
 
         monkeypatch.setattr(core_mod, "_summarize_conversation_tendency", fake_tendency)
@@ -208,7 +159,9 @@ class TestHandleConsiderThem:
         store = RelationshipStore(config.data_dir / "relationships" / "models.json")
         store.update("TestUser", {"emotional_baseline": {"warm": 0.7, "curious": 0.3}})
 
-        async def fake_tendency(_mem: object, _person: str) -> tuple[str, str, list[str], list[str]]:
+        async def fake_tendency(
+            _mem: object, _person: str
+        ) -> tuple[str, str, list[str], list[str]]:
             return "occasional", "neutral", [], []
 
         monkeypatch.setattr(core_mod, "_summarize_conversation_tendency", fake_tendency)
@@ -224,13 +177,18 @@ class TestHandleConsiderThem:
     async def test_person_notions_shown(
         self, config: EgoConfig, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        async def fake_tendency(_mem: object, _person: str) -> tuple[str, str, list[str], list[str]]:
+        async def fake_tendency(
+            _mem: object, _person: str
+        ) -> tuple[str, str, list[str], list[str]]:
             return "frequent", "warm", [], []
 
         monkeypatch.setattr(core_mod, "_summarize_conversation_tendency", fake_tendency)
         notion = Notion(
-            id="n1", label="Always curious", emotion_tone=Emotion.CURIOUS,
-            confidence=0.8, person_id="TestUser",
+            id="n1",
+            label="Always curious",
+            emotion_tone=Emotion.CURIOUS,
+            confidence=0.8,
+            person_id="TestUser",
         )
         mock_store = MagicMock()
         mock_store.list_all.return_value = [notion]
@@ -263,8 +221,7 @@ class TestHandleConsiderThem:
         assert "last shared moment about two weeks ago" in result
         assert (
             "It's been about two weeks since you last shared something "
-            "with TestUser."
-            in result
+            "with TestUser." in result
         )
         assert (
             "They may have changed in that time. What would you want to ask first?"
@@ -298,9 +255,14 @@ class TestHandleConsiderThem:
             _mem: object,
             _person: str,
         ) -> tuple[str, str, list[str], list[str]]:
-            return "they've come up once or twice this week", "curious", [
-                "technical",
-            ], ["health"]
+            return (
+                "they've come up once or twice this week",
+                "curious",
+                [
+                    "technical",
+                ],
+                ["health"],
+            )
 
         monkeypatch.setattr(core_mod, "_summarize_conversation_tendency", fake_tendency)
         mock_store = MagicMock()
@@ -355,6 +317,8 @@ class TestHandleIntrospect:
         mem.list_recent = AsyncMock(return_value=[])
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -382,6 +346,8 @@ class TestHandleIntrospect:
         mem.list_recent = AsyncMock(return_value=[])
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -409,6 +375,8 @@ class TestHandleIntrospect:
         mem.list_recent = AsyncMock(return_value=[])
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -427,8 +395,7 @@ class TestHandleIntrospect:
 
         assert (
             'No unresolved questions yet.\nTo hold a new question: update_self(field="new_question", '
-            'value={"question": ..., "importance": 1-5})'
-            in result
+            'value={"question": ..., "importance": 1-5})' in result
         )
 
     @pytest.mark.asyncio
@@ -442,6 +409,8 @@ class TestHandleIntrospect:
         mem.list_recent = AsyncMock(return_value=[])
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -479,9 +448,7 @@ class _FakeWakeMemory:
         if include_surfaced:
             return list(self.anticipations)
         return [
-            memory
-            for memory in self.anticipations
-            if not memory.anticipation_surfaced
+            memory for memory in self.anticipations if not memory.anticipation_surfaced
         ]
 
     def mark_anticipation_surfaced(self, memory_id: str) -> None:
@@ -492,6 +459,7 @@ class _FakeWakeMemory:
 
 
 class _FakeWakeDesire:
+    catalog = default_desire_catalog()
     _state: dict[str, Any] = {}
 
     @property
@@ -530,12 +498,20 @@ class TestHandleWakeUpAnticipation:
         )
         memory = _FakeWakeMemory([newer, older])
 
-        first = await _handle_wake_up(config, cast(Any, memory), cast(Any, _FakeWakeDesire()))
-        second = await _handle_wake_up(config, cast(Any, memory), cast(Any, _FakeWakeDesire()))
-        third = await _handle_wake_up(config, cast(Any, memory), cast(Any, _FakeWakeDesire()))
+        first = await _handle_wake_up(
+            config, cast(Any, memory), cast(Any, _FakeWakeDesire())
+        )
+        second = await _handle_wake_up(
+            config, cast(Any, memory), cast(Any, _FakeWakeDesire())
+        )
+        third = await _handle_wake_up(
+            config, cast(Any, memory), cast(Any, _FakeWakeDesire())
+        )
 
         assert 'That time came: "the older appointment". How was it, actually?' in first
-        assert 'That time came: "the newer appointment". How was it, actually?' in second
+        assert (
+            'That time came: "the newer appointment". How was it, actually?' in second
+        )
         assert "That time came:" not in third
         assert memory.marked == ["old-arrived", "new-arrived"]
 
@@ -563,7 +539,9 @@ class TestHandleWakeUpAnticipation:
         )
         memory = _FakeWakeMemory([approaching, imminent])
 
-        result = await _handle_wake_up(config, cast(Any, memory), cast(Any, _FakeWakeDesire()))
+        result = await _handle_wake_up(
+            config, cast(Any, memory), cast(Any, _FakeWakeDesire())
+        )
 
         assert 'Approaching: "the soon thing" (in a day or two).' in result
         assert "the later thing" not in result
@@ -586,7 +564,9 @@ class TestHandleWakeUpAnticipation:
         )
         memory = _FakeWakeMemory([private])
 
-        result = await _handle_wake_up(config, cast(Any, memory), cast(Any, _FakeWakeDesire()))
+        result = await _handle_wake_up(
+            config, cast(Any, memory), cast(Any, _FakeWakeDesire())
+        )
 
         assert 'Approaching: "private future note" (within a day).' in result
         assert "anticipation_presented" not in get_tool_metadata()
@@ -623,8 +603,7 @@ class TestHandleWakeUpReunion:
 
         assert (
             "Reunited with Alice recently — the first shared moment in "
-            "about three weeks."
-            in first
+            "about three weeks." in first
         )
         assert "Reunited with Alice recently" not in second
         reloaded = RelationshipStore(config.data_dir / "relationships" / "models.json")
@@ -684,7 +663,9 @@ class TestConsiderThemPersonTelemetry:
     ) -> None:
         """person_id is recorded in telemetry when specified."""
 
-        async def fake_tendency(_mem: object, _person: str) -> tuple[str, str, list[str], list[str]]:
+        async def fake_tendency(
+            _mem: object, _person: str
+        ) -> tuple[str, str, list[str], list[str]]:
             return "occasional", "neutral", [], []
 
         monkeypatch.setattr(core_mod, "_summarize_conversation_tendency", fake_tendency)
@@ -702,7 +683,9 @@ class TestConsiderThemPersonTelemetry:
     ) -> None:
         """trust_level is recorded for non-companion persons."""
 
-        async def fake_tendency(_mem: object, _person: str) -> tuple[str, str, list[str], list[str]]:
+        async def fake_tendency(
+            _mem: object, _person: str
+        ) -> tuple[str, str, list[str], list[str]]:
             return "occasional", "neutral", [], []
 
         monkeypatch.setattr(core_mod, "_summarize_conversation_tendency", fake_tendency)
@@ -770,18 +753,16 @@ class TestActivePersonsTelemetry:
 
         # Mock _format_active_persons to return a non-empty string
         import ego_mcp._server_surface_core as core_mod
+
         monkeypatch.setattr(
             core_mod,
-            "_format_active_persons",
-            lambda *a, **k: "\nAlice and Bob surfaced on their own.",
-        )
-        monkeypatch.setattr(
-            core_mod,
-            "_get_active_person_ids",
-            lambda *a, **k: ["alice", "bob"],
+            "_active_persons_section",
+            lambda _store: ("\nAlice and Bob surfaced on their own.", ["alice", "bob"]),
         )
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             @property
             def ema_levels(self) -> dict[str, float]:
                 return {}
@@ -804,6 +785,7 @@ class TestActivePersonsTelemetry:
         assert meta is not None
         assert meta.get("active_person_ids") is not None
         import json as json_mod
+
         parsed = json_mod.loads(str(meta["active_person_ids"]))
         assert "alice" in parsed
         assert "bob" in parsed
@@ -818,18 +800,16 @@ class TestActivePersonsTelemetry:
         mem.list_recent = AsyncMock(return_value=[])
 
         import ego_mcp._server_surface_core as core_mod
+
         monkeypatch.setattr(
             core_mod,
-            "_format_active_persons",
-            lambda *a, **k: "\nAlice surfaced on their own.",
-        )
-        monkeypatch.setattr(
-            core_mod,
-            "_get_active_person_ids",
-            lambda *a, **k: ["alice"],
+            "_active_persons_section",
+            lambda _store: ("\nAlice surfaced on their own.", ["alice"]),
         )
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -851,5 +831,6 @@ class TestActivePersonsTelemetry:
         assert meta is not None
         assert meta.get("active_person_ids") is not None
         import json as json_mod
+
         parsed = json_mod.loads(str(meta["active_person_ids"]))
         assert "alice" in parsed

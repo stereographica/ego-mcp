@@ -173,9 +173,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     now: datetime = timezone_utils.now()
     needs_embeddings = any(lens.needs_embeddings for lens in selected)
     try:
-        snapshot = load_snapshot(
-            data_dir, with_embeddings=needs_embeddings, now=now
-        )
+        snapshot = load_snapshot(data_dir, with_embeddings=needs_embeddings, now=now)
     except SnapshotUnavailable:
         logger.error("Derived snapshot unavailable", exc_info=True)
         return EXIT_NO_SNAPSHOT

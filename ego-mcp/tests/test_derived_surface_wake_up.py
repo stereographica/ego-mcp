@@ -16,6 +16,7 @@ from ego_mcp._server_runtime import get_tool_metadata, reset_tool_metadata
 from ego_mcp._server_surface_core import _handle_wake_up
 from ego_mcp.config import EgoConfig
 from ego_mcp.derived.contract import DerivedFile, DerivedReader, write_lens_file
+from ego_mcp.desire_catalog import default_desire_catalog
 from ego_mcp.types import Memory
 
 NOW = datetime(2026, 9, 17, 9, 0, tzinfo=timezone.utc)
@@ -72,6 +73,8 @@ class _FakeMemory:
 
 
 class _FakeDesire:
+    catalog = default_desire_catalog()
+
     _state: dict[str, Any] = {}
 
     @property
@@ -113,34 +116,27 @@ def _surface_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
         return {}, {}, {}
 
-    monkeypatch.setattr(core_mod, "_relationship_snapshot_override", fake_relationship)
-    monkeypatch.setattr(core_mod, "_derive_desire_modulation_override", fake_modulation)
-    monkeypatch.setattr(
-        core_mod, "_get_body_state_override", lambda: {"time_phase": "morning"}
-    )
+    monkeypatch.setattr(core_mod, "_relationship_snapshot", fake_relationship)
+    monkeypatch.setattr(core_mod, "_derive_desire_modulation", fake_modulation)
     monkeypatch.setattr(core_mod, "get_workspace_sync", lambda: None)
 
     impulse = MagicMock()
     impulse.register_proust_event.return_value = {}
-    monkeypatch.setattr(runtime, "_impulse_manager_getter", lambda: impulse)
+    monkeypatch.setattr(runtime.current, "impulse", impulse)
     notion_store = MagicMock()
     notion_store.list_all.return_value = []
-    monkeypatch.setattr(runtime, "_notion_store_getter", lambda: notion_store)
+    monkeypatch.setattr(runtime.current, "notions", notion_store)
 
     monkeypatch.setattr(timezone_utils, "now", lambda: NOW)
     reset_tool_metadata()
 
 
 async def run_wake_up(config: EgoConfig, memory: _FakeMemory) -> str:
-    return await _handle_wake_up(
-        config, cast(Any, memory), cast(Any, _FakeDesire())
-    )
+    return await _handle_wake_up(config, cast(Any, memory), cast(Any, _FakeDesire()))
 
 
 def set_dice(monkeypatch: pytest.MonkeyPatch, value: float) -> None:
-    monkeypatch.setattr(
-        "ego_mcp._server_surface_core.random.random", lambda: value
-    )
+    monkeypatch.setattr("ego_mcp._server_surface_core.random.random", lambda: value)
 
 
 # ---------------------------------------------------------------------------
@@ -180,9 +176,7 @@ class TestRecurrenceSurfaceLine:
 
         result = await run_wake_up(config, _FakeMemory(by_id={"mem_old": recalled}))
 
-        assert (
-            'Around this time a year ago: "Walked the old road with her."' in result
-        )
+        assert 'Around this time a year ago: "Walked the old road with her."' in result
 
     @pytest.mark.asyncio
     async def test_multi_year_span_is_a_word(
@@ -196,8 +190,7 @@ class TestRecurrenceSurfaceLine:
         result = await run_wake_up(config, _FakeMemory(by_id={"mem_old": recalled}))
 
         assert (
-            'Around this time two years ago: "Walked the old road with her."'
-            in result
+            'Around this time two years ago: "Walked the old road with her."' in result
         )
 
     @pytest.mark.asyncio
@@ -337,9 +330,7 @@ class TestRecurrenceSurfaceLine:
             [recurrence_item()],
             now=NOW - timedelta(hours=48),
         )
-        with_stale = await run_wake_up(
-            config, _FakeMemory(by_id={"mem_old": recalled})
-        )
+        with_stale = await run_wake_up(config, _FakeMemory(by_id={"mem_old": recalled}))
 
         assert with_stale == baseline
 
@@ -417,9 +408,7 @@ class TestDreamSurfaceBlock:
 
         monkeypatch.setattr(core_mod, "find_proust_memory", fake_proust)
 
-        result = await run_wake_up(
-            config, _FakeMemory(recent=[seed], by_id=dream_pair)
-        )
+        result = await run_wake_up(config, _FakeMemory(recent=[seed], by_id=dream_pair))
 
         assert "Involuntary recall:" in result
         assert "A strange dream:" not in result
@@ -440,9 +429,7 @@ class TestDreamSurfaceBlock:
 
         monkeypatch.setattr(core_mod, "find_proust_memory", fake_proust)
 
-        result = await run_wake_up(
-            config, _FakeMemory(recent=[seed], by_id=dream_pair)
-        )
+        result = await run_wake_up(config, _FakeMemory(recent=[seed], by_id=dream_pair))
 
         assert "A strange dream:" in result
 

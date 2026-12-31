@@ -32,10 +32,19 @@ def test_anticipation_salience_clamps_importance_and_days() -> None:
 def test_anticipation_band_boundaries() -> None:
     now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
 
-    assert anticipation_band((now - timedelta(seconds=1)).isoformat(), 5, now) == "arrived"
-    assert anticipation_band((now + timedelta(hours=48)).isoformat(), 1, now) == "imminent"
-    assert anticipation_band((now + timedelta(days=10)).isoformat(), 5, now) == "approaching"
-    assert anticipation_band((now + timedelta(days=60)).isoformat(), 5, now) == "distant"
+    assert (
+        anticipation_band((now - timedelta(seconds=1)).isoformat(), 5, now) == "arrived"
+    )
+    assert (
+        anticipation_band((now + timedelta(hours=48)).isoformat(), 1, now) == "imminent"
+    )
+    assert (
+        anticipation_band((now + timedelta(days=10)).isoformat(), 5, now)
+        == "approaching"
+    )
+    assert (
+        anticipation_band((now + timedelta(days=60)).isoformat(), 5, now) == "distant"
+    )
 
 
 def test_pick_anticipation_prioritizes_imminent_without_thinning() -> None:
@@ -66,8 +75,11 @@ def test_pick_anticipation_thins_approaching_band() -> None:
     )
 
     assert pick_anticipation([approaching], now, FixedRng(0.49)) == approaching
-    assert pick_anticipation(
-        [approaching],
-        now,
-        FixedRng(ANTICIPATION_PRESENT_PROBABILITY),
-    ) is None
+    assert (
+        pick_anticipation(
+            [approaching],
+            now,
+            FixedRng(ANTICIPATION_PRESENT_PROBABILITY),
+        )
+        is None
+    )

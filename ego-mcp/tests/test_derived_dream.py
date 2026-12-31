@@ -319,7 +319,9 @@ def test_compute_excludes_pairs_sharing_two_tags() -> None:
 
 def test_compute_excludes_memories_without_an_embedding() -> None:
     memories = _far_pair()
-    assert DreamLens().compute(_snapshot(memories, embeddings={"m1": _one_hot(0)})) == []
+    assert (
+        DreamLens().compute(_snapshot(memories, embeddings={"m1": _one_hot(0)})) == []
+    )
 
 
 def test_compute_returns_nothing_without_embeddings() -> None:
@@ -468,7 +470,9 @@ def test_stats_count_a_link_recorded_in_the_reverse_direction() -> None:
 
 def test_stats_ignore_surfaced_pairs_whose_memories_are_gone() -> None:
     lens = DreamLens()
-    lens.compute(_snapshot(_far_pair(), surfaced={"dream:gone1:gone2": NOW.isoformat()}))
+    lens.compute(
+        _snapshot(_far_pair(), surfaced={"dream:gone1:gone2": NOW.isoformat()})
+    )
     assert lens.stats == {"dream_pairs_surfaced": 1, "dream_pairs_linked": 0}
 
 

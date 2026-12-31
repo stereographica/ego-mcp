@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from mcp.server import Server, ServerRequestContext
@@ -16,7 +17,6 @@ from mcp.types import (
     Tool,
 )
 
-import ego_mcp._server_handlers as _handlers
 from ego_mcp import __version__
 from ego_mcp._log_privacy import (
     REDACTED_PRIVATE_MEMORY,
@@ -24,232 +24,68 @@ from ego_mcp._log_privacy import (
     mark_private_text,
     redact_private_text,
 )
+from ego_mcp._server_backend_configure_desires import _handle_configure_desires
+from ego_mcp._server_backend_consolidate import _handle_consolidate
 from ego_mcp._server_backend_handlers import (
-    pop_tool_context as pop_backend_tool_context,
+    _handle_create_episode,
+    _handle_curate_notions,
+    _handle_forget,
+    _handle_get_episode,
+    _handle_link_memories,
+    _handle_update_relationship,
+    _handle_update_self,
 )
+from ego_mcp._server_context import _relationship_store
+from ego_mcp._server_emotion_formatting import _truncate_for_log
 from ego_mcp._server_param_validation import (
     ToolParameterFormatError,
     find_schema_violation,
     validate_tool_arguments,
 )
-from ego_mcp._server_runtime import get_tool_metadata, reset_tool_metadata
-from ego_mcp._server_surface_memory import pop_tool_context as pop_memory_tool_context
+from ego_mcp._server_runtime import (
+    current,
+    get_config,
+    get_consolidation,
+    get_desire,
+    get_episodes,
+    get_impulse_manager,
+    get_memory,
+    get_notion_store,
+    get_tool_metadata,
+    reset_tool_metadata,
+)
+from ego_mcp._server_surface_attune import _handle_attune
+from ego_mcp._server_surface_core import (
+    _handle_consider_them,
+    _handle_introspect,
+    _handle_pause,
+    _handle_wake_up,
+)
+from ego_mcp._server_surface_memory import (
+    _REMEMBER_DUPLICATE_PREFIX,
+    _handle_recall,
+    _handle_remember,
+)
 from ego_mcp._server_tools import BACKEND_TOOLS, SURFACE_TOOLS
 from ego_mcp.config import EgoConfig
 from ego_mcp.consolidation import ConsolidationEngine
 from ego_mcp.desire import DesireEngine
-from ego_mcp.desire_catalog import DesireConfigurationError
+from ego_mcp.desire_catalog import (
+    DesireConfigurationError,
+    desire_catalog_settings_path,
+)
 from ego_mcp.desire_satisfaction import SignalEmbeddingCache
 from ego_mcp.embedding import EgoEmbeddingFunction, create_embedding_provider
 from ego_mcp.episode import EpisodeStore
 from ego_mcp.impulse import ImpulseManager
 from ego_mcp.interoception import get_body_state
-from ego_mcp.memory import MemoryStore, calculate_time_decay
+from ego_mcp.memory import MemoryStore
 from ego_mcp.migrations import run_migrations
 from ego_mcp.notion import NotionStore, short_label
 from ego_mcp.types import Memory
 from ego_mcp.workspace_sync import WorkspaceMemorySync
 
 logger = logging.getLogger(__name__)
-
-# --- Global state (initialized in main()) ---
-_config: EgoConfig | None = None
-_memory: MemoryStore | None = None
-_desire: DesireEngine | None = None
-_episodes: EpisodeStore | None = None
-_consolidation: ConsolidationEngine | None = None
-_workspace_sync: WorkspaceMemorySync | None = None
-_notions: NotionStore | None = None
-_impulse: ImpulseManager | None = None
-_signal_cache: SignalEmbeddingCache | None = None
-
-# --- Re-exported handler/helper symbols for compatibility with tests ---
-_REMEMBER_DUPLICATE_PREFIX = _handlers._REMEMBER_DUPLICATE_PREFIX
-_truncate_for_quote = _handlers._truncate_for_quote
-_truncate_for_log = _handlers._truncate_for_log
-_relative_time = _handlers._relative_time
-_format_recall_entry = _handlers._format_recall_entry
-_recall_scaffold = _handlers._recall_scaffold
-_parse_iso_datetime = _handlers._parse_iso_datetime
-_memories_within_days = _handlers._memories_within_days
-_secondary_weighted_counts = _handlers._secondary_weighted_counts
-_tail_quote_for_introspection = _handlers._tail_quote_for_introspection
-_valence_arousal_to_impression = _handlers._valence_arousal_to_impression
-_format_recent_emotion_layer = _handlers._format_recent_emotion_layer
-_format_week_emotion_layer = _handlers._format_week_emotion_layer
-_format_month_emotion_layer = _handlers._format_month_emotion_layer
-_self_model_store_for_memory = _handlers._self_model_store_for_memory
-_cosine_similarity = _handlers._cosine_similarity
-_fading_or_dormant_questions = _handlers._fading_or_dormant_questions
-_fading_important_questions = _handlers._fading_important_questions
-_find_related_forgotten_questions = _handlers._find_related_forgotten_questions
-_relationship_store = _handlers._relationship_store
-_summarize_conversation_tendency = _handlers._summarize_conversation_tendency
-_infer_topics_from_memories = _handlers._infer_topics_from_memories
-_relationship_snapshot = _handlers._relationship_snapshot
-_derive_desire_modulation = _handlers._derive_desire_modulation
-_handle_configure_desires_impl = _handlers._handle_configure_desires
-
-
-def _sync_handler_overrides() -> None:
-    """Propagate server-module monkeypatches into handler module symbols."""
-    _handlers.configure_test_overrides(
-        relative_time=_relative_time,
-        relationship_snapshot=_relationship_snapshot,
-        derive_desire_modulation=_derive_desire_modulation,
-        get_body_state=get_body_state,
-        calculate_time_decay=calculate_time_decay,
-    )
-
-
-def _get_config() -> EgoConfig:
-    assert _config is not None, "Server not initialized"
-    return _config
-
-
-def _get_memory() -> MemoryStore:
-    assert _memory is not None, "Server not initialized"
-    return _memory
-
-
-def _get_desire() -> DesireEngine:
-    assert _desire is not None, "Server not initialized"
-    return _desire
-
-
-def _get_episodes() -> EpisodeStore:
-    assert _episodes is not None, "Server not initialized"
-    return _episodes
-
-
-def _get_consolidation() -> ConsolidationEngine:
-    assert _consolidation is not None, "Server not initialized"
-    return _consolidation
-
-
-def _get_workspace_sync() -> WorkspaceMemorySync | None:
-    return _workspace_sync
-
-
-_handlers.configure_runtime_accessors(
-    workspace_sync_getter=_get_workspace_sync,
-    episodes_getter=_get_episodes,
-    notion_store_getter=lambda: _get_notion_store(),
-    impulse_manager_getter=lambda: _get_impulse_manager(),
-)
-
-
-def _get_notion_store() -> NotionStore:
-    assert _notions is not None, "Server not initialized"
-    return _notions
-
-
-def _get_impulse_manager() -> ImpulseManager:
-    assert _impulse is not None, "Server not initialized"
-    return _impulse
-
-
-async def _handle_wake_up(
-    config: EgoConfig, memory: MemoryStore, desire: DesireEngine
-) -> str:
-    _sync_handler_overrides()
-    return await _handlers._handle_wake_up(config, memory, desire)
-
-
-async def _handle_attune(
-    config: EgoConfig, memory: MemoryStore, args: dict[str, Any], desire: DesireEngine
-) -> str:
-    _sync_handler_overrides()
-    return await _handlers._handle_attune(config, memory, args, desire)
-
-
-async def _handle_introspect(
-    config: EgoConfig,
-    memory: MemoryStore,
-    desire: DesireEngine,
-    args: dict[str, Any] | None = None,
-) -> str:
-    _sync_handler_overrides()
-    return await _handlers._handle_introspect(config, memory, desire, args)
-
-
-async def _handle_consider_them(
-    config: EgoConfig,
-    memory: MemoryStore,
-    args: dict[str, Any],
-    desire: DesireEngine | None = None,
-) -> str:
-    _sync_handler_overrides()
-    return await _handlers._handle_consider_them(config, memory, args, desire)
-
-
-async def _handle_remember(
-    config: EgoConfig,
-    memory: MemoryStore,
-    args: dict[str, Any],
-    **kwargs: Any,
-) -> str:
-    _sync_handler_overrides()
-    return await _handlers._handle_remember(config, memory, args, **kwargs)
-
-
-async def _handle_recall(
-    config: EgoConfig, memory: MemoryStore, args: dict[str, Any]
-) -> str:
-    _sync_handler_overrides()
-    return await _handlers._handle_recall(config, memory, args)
-
-
-def _handle_pause() -> str:
-    return _handlers._handle_pause()
-
-
-async def _handle_consolidate(
-    memory: MemoryStore,
-    consolidation: ConsolidationEngine,
-    config: EgoConfig | None = None,
-) -> str:
-    return await _handlers._handle_consolidate(memory, consolidation, config)
-
-
-async def _handle_forget(memory: MemoryStore, args: dict[str, Any]) -> str:
-    return await _handlers._handle_forget(memory, args)
-
-
-async def _handle_link_memories(memory: MemoryStore, args: dict[str, Any]) -> str:
-    return await _handlers._handle_link_memories(memory, args)
-
-
-def _handle_update_relationship(config: EgoConfig, args: dict[str, Any]) -> str:
-    return _handlers._handle_update_relationship(config, args)
-
-
-def _handle_update_self(config: EgoConfig, args: dict[str, Any]) -> str:
-    return _handlers._handle_update_self(config, args)
-
-
-def _handle_curate_notions(
-    args: dict[str, Any], notion_store: NotionStore, config: EgoConfig | None
-) -> str:
-    return _handlers._handle_curate_notions(args, notion_store, config)
-
-
-def _handle_configure_desires(config: EgoConfig, args: dict[str, Any]) -> str:
-    from ego_mcp.desire_catalog import desire_catalog_settings_path
-    catalog_path = desire_catalog_settings_path(config.data_dir)
-    return _handle_configure_desires_impl(str(catalog_path), args)
-
-
-async def _handle_get_episode(
-    episodes: EpisodeStore,
-    memory: MemoryStore,
-    args: dict[str, Any],
-) -> str:
-    return await _handlers._handle_get_episode(episodes, memory, args)
-
-
-async def _handle_create_episode(episodes: EpisodeStore, args: dict[str, Any]) -> str:
-    return await _handlers._handle_create_episode(episodes, args)
 
 
 async def list_tools() -> list[Tool]:
@@ -282,16 +118,18 @@ def _mark_private_notion_labels(memory: MemoryStore, output: str) -> None:
     A label can quote a source memory. Stored labels do not say which one, so
     any private source makes the label private for logging.
     """
-    if _notions is None:
+    if current.notions is None:
         return
-    for notion in _notions.list_all():
+    for notion in current.notions.list_all():
         shown = {notion.label, short_label(notion.label)}
         if not any(text and text in output for text in shown):
             continue
         try:
             is_private = bool(memory.private_ids(notion.source_memory_ids))
         except Exception:
-            logger.warning("Could not check notion sources; label not logged")
+            logger.warning(
+                "Could not check notion sources; label not logged", exc_info=True
+            )
             is_private = True
         if is_private:
             for text in shown:
@@ -315,10 +153,6 @@ async def _completion_log_context(
 ) -> dict[str, object]:
     """Attach periodic telemetry snapshots for dashboard projection."""
     extra: dict[str, object] = {}
-    if name in {"remember", "recall"}:
-        extra.update(pop_memory_tool_context(name))
-    if name == "consolidate":
-        extra.update(pop_backend_tool_context(name))
     tool_metadata = get_tool_metadata()
     extra.update(tool_metadata)
     desire_levels = tool_metadata.get("desire_levels")
@@ -340,10 +174,10 @@ async def _completion_log_context(
     trace = latest.emotional_trace
     extra.update(
         {
-        "emotion_primary": trace.primary.value,
-        "emotion_intensity": float(trace.intensity),
-        "valence": float(trace.valence),
-        "arousal": float(trace.arousal),
+            "emotion_primary": trace.primary.value,
+            "emotion_intensity": float(trace.intensity),
+            "valence": float(trace.valence),
+            "arousal": float(trace.arousal),
         }
     )
     if trace.body_state and trace.body_state.time_phase:
@@ -379,11 +213,11 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
         extra={"tool_name": name, "tool_args": safe_args, **log_context},
     )
 
-    config = _get_config()
-    memory = _get_memory()
-    desire = _get_desire()
-    episodes = _get_episodes()
-    consolidation = _get_consolidation()
+    config = get_config()
+    memory = get_memory()
+    desire = get_desire()
+    episodes = get_episodes()
+    consolidation = get_consolidation()
 
     try:
         text = await _dispatch(
@@ -404,7 +238,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
         if isinstance(memory_id, str) and memory_id:
             proust_memory = await memory.get_by_id(memory_id)
             if proust_memory is not None:
-                _get_impulse_manager().register_proust_event(proust_memory)
+                get_impulse_manager().register_proust_event(proust_memory)
     completion_context = await _completion_log_context(name, memory, config, desire)
     logger.info(
         "Tool execution completed",
@@ -418,6 +252,38 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
         },
     )
     return [TextContent(type="text", text=text)]
+
+
+# Tools whose use eases desires, and the catalog entry each one counts as.
+_IMPLICITLY_SATISFYING = {
+    "wake_up": "wake_up",
+    "attune": "attune",
+    "introspect": "introspect",
+    "consider_them": "consider_them",
+    "remember": "remember",
+    "recall": "recall",
+    "consolidate": "consolidate",
+    "curate_notions": "consolidate",
+    "update_relationship": "update_relationship",
+    "update_self": "update_self",
+}
+
+
+def _satisfy_implicitly(
+    desire: DesireEngine, tool_name: str, category: str | None
+) -> None:
+    """Ease the desires a tool speaks to; the tool itself is already done."""
+    try:
+        desire.satisfy_implicit(tool_name, category=category)
+    except DesireConfigurationError:
+        logger.warning(
+            "Skipped implicit desire satisfaction due to invalid desire catalog",
+            extra={
+                "tool_name": tool_name,
+                "tool_args": {"category": category} if category is not None else {},
+            },
+            exc_info=True,
+        )
 
 
 async def _dispatch(
@@ -449,133 +315,80 @@ async def _dispatch(
     if name in {"wake_up", "attune", "introspect"}:
         desire.require_valid_catalog()
 
-    def _safe_satisfy_implicit(
-        tool_name: str,
-        *,
-        category: str | None = None,
-    ) -> None:
-        try:
-            desire.satisfy_implicit(tool_name, category=category)
-        except DesireConfigurationError:
-            logger.warning(
-                "Skipped implicit desire satisfaction due to invalid desire catalog",
-                extra={
-                    "tool_name": tool_name,
-                    "tool_args": {"category": category} if category is not None else {},
-                },
-                exc_info=True,
-            )
-
-    if name == "wake_up":
-        result = await _handle_wake_up(config, memory, desire)
-        _safe_satisfy_implicit("wake_up")
-        return result
-    elif name == "attune":
-        result = await _handle_attune(config, memory, args, desire)
-        _safe_satisfy_implicit("attune")
-        return result
-    elif name == "introspect":
-        result = await _handle_introspect(config, memory, desire, args)
-        _safe_satisfy_implicit("introspect")
-        return result
-    elif name == "consider_them":
-        result = await _handle_consider_them(config, memory, args, desire)
-        _safe_satisfy_implicit("consider_them")
-        return result
-    elif name == "remember":
-        result = await _handle_remember(
+    handlers: dict[str, Callable[[], str | Awaitable[str]]] = {
+        "wake_up": lambda: _handle_wake_up(config, memory, desire),
+        "attune": lambda: _handle_attune(config, memory, args, desire),
+        "introspect": lambda: _handle_introspect(config, memory, desire, args),
+        "consider_them": lambda: _handle_consider_them(config, memory, args, desire),
+        "remember": lambda: _handle_remember(
             config,
             memory,
             args,
             desire_engine=desire,
             embed_fn=getattr(memory, "_embedding_fn", None),
-            signal_cache=_signal_cache,
-        )
-        if not result.startswith(_REMEMBER_DUPLICATE_PREFIX):
-            _safe_satisfy_implicit("remember", category=args.get("category"))
-        return result
-    elif name == "recall":
-        result = await _handle_recall(config, memory, args)
-        _safe_satisfy_implicit("recall")
-        return result
-    elif name == "pause":
-        return _handle_pause()
-
-    elif name == "consolidate":
-        result = await _handle_consolidate(memory, consolidation, config)
-        _safe_satisfy_implicit("consolidate")
-        return result
-    elif name == "forget":
-        return await _handle_forget(memory, args)
-    elif name == "link_memories":
-        return await _handle_link_memories(memory, args)
-    elif name == "update_relationship":
-        result = _handle_update_relationship(config, args)
-        _safe_satisfy_implicit("update_relationship")
-        return result
-    elif name == "update_self":
-        result = _handle_update_self(config, args)
-        _safe_satisfy_implicit("update_self")
-        return result
-    elif name == "configure_desires":
-        return _handle_configure_desires(config, args)
-    elif name == "get_episode":
-        return await _handle_get_episode(episodes, memory, args)
-    elif name == "create_episode":
-        return await _handle_create_episode(episodes, args)
-    elif name == "curate_notions":
-        result = _handle_curate_notions(args, _get_notion_store(), config)
-        _safe_satisfy_implicit("consolidate")
-        return result
-    else:
+            signal_cache=current.signal_cache,
+        ),
+        "recall": lambda: _handle_recall(config, memory, args),
+        "pause": _handle_pause,
+        "consolidate": lambda: _handle_consolidate(memory, consolidation, config),
+        "forget": lambda: _handle_forget(memory, args),
+        "link_memories": lambda: _handle_link_memories(memory, args),
+        "update_relationship": lambda: _handle_update_relationship(config, args),
+        "update_self": lambda: _handle_update_self(config, args),
+        "configure_desires": lambda: _handle_configure_desires(
+            str(desire_catalog_settings_path(config.data_dir)), args
+        ),
+        "get_episode": lambda: _handle_get_episode(episodes, memory, args),
+        "create_episode": lambda: _handle_create_episode(episodes, args),
+        "curate_notions": lambda: _handle_curate_notions(
+            args, get_notion_store(), config
+        ),
+    }
+    handler = handlers.get(name)
+    if handler is None:
         return f"Unknown tool: {name}"
+    result = handler()
+    text = result if isinstance(result, str) else await result
+
+    satisfied_by = _IMPLICITLY_SATISFYING.get(name)
+    if satisfied_by and not text.startswith(_REMEMBER_DUPLICATE_PREFIX):
+        category = args.get("category") if name == "remember" else None
+        _satisfy_implicitly(desire, satisfied_by, category)
+    return text
 
 
 def init_server(config: EgoConfig | None = None) -> None:
     """Initialize all dependencies. Called from main() or tests."""
-    global _config, _memory, _desire, _episodes, _consolidation, _workspace_sync, _notions, _impulse, _signal_cache
-
     if config is None:
         config = EgoConfig.from_env()
-
-    if _memory is not None:
-        _memory.close()
-
-    _config = config
+    if current.memory is not None:
+        current.memory.close()
 
     config.data_dir.mkdir(parents=True, exist_ok=True)
     run_migrations(config.data_dir)
 
-    provider = create_embedding_provider(config)
-    embedding_fn = EgoEmbeddingFunction(provider)
-
-    _memory = MemoryStore(config, embedding_fn)
-    _memory.connect()
-
-    _desire = DesireEngine.from_data_dir(config.data_dir)
-    _signal_cache = SignalEmbeddingCache(
-        config.data_dir / "cache" / "signal_embeddings.json",
-        model=f"{config.embedding_provider}:{config.embedding_model}",
-    )
-
-    client = _memory.get_client()
-    episodes_collection = client.get_or_create_collection(
+    embedding_fn = EgoEmbeddingFunction(create_embedding_provider(config))
+    memory = MemoryStore(config, embedding_fn)
+    memory.connect()
+    episodes_collection = memory.get_client().get_or_create_collection(
         name="ego_episodes",
         embedding_function=cast(Any, embedding_fn),
     )
-    _episodes = EpisodeStore(_memory, episodes_collection)
 
-    _consolidation = ConsolidationEngine()
-    _workspace_sync = WorkspaceMemorySync.from_optional_path(config.workspace_dir)
-    _notions = NotionStore(config.data_dir / "notions.json")
-    _impulse = ImpulseManager()
-
-    _handlers.configure_runtime_accessors(
-        workspace_sync_getter=_get_workspace_sync,
-        episodes_getter=_get_episodes,
-        notion_store_getter=_get_notion_store,
-        impulse_manager_getter=_get_impulse_manager,
+    current.config = config
+    current.memory = memory
+    current.desire = DesireEngine.from_data_dir(config.data_dir)
+    current.signal_cache = SignalEmbeddingCache(
+        config.data_dir / "cache" / "signal_embeddings.json",
+        model=f"{config.embedding_provider}:{config.embedding_model}",
     )
+    current.episodes = EpisodeStore(memory, episodes_collection)
+    current.consolidation = ConsolidationEngine()
+    current.workspace_sync = WorkspaceMemorySync.from_optional_path(
+        config.workspace_dir
+    )
+    current.notions = NotionStore(config.data_dir / "notions.json")
+    current.impulse = ImpulseManager()
 
 
 async def _on_list_tools(

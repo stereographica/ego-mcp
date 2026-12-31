@@ -14,6 +14,7 @@ ego-mcp / dashboard のリリース履歴。
 - ego-mcp / dashboard: 依存パッケージを全て最新版に更新 — ChromaDB 1.5.9、Pydantic 2.14、MCP SDK 2.4、tokenizers 1.0 ほか。更新後に `uv sync` が必要
 - ego-mcp: MCP SDK 2.x に移行 — SDK が行わなくなった引数のスキーマ検証と、例外からツールエラーへの変換を ego-mcp 側で行う。クライアントから見たエラーの形は従来どおり
 - dashboard: フロントエンドを vite 8、vitest 5、recharts 3、eslint 10、TypeScript 7 などへ更新。typescript-eslint が TypeScript 7 に未対応のため、型検査とビルドは 7、lint は 6 で動かす。更新後に `npm ci` が必要
+- ego-mcp: 内部構造を整理(応答と保存データは変わらない)— サーバの状態を `ServerRuntime` にまとめ、使われていないコードを削除し、長い処理を分割。応答に添える行の生成に失敗したときは、黙って省かずログに警告を残す
 
 ### Removed
 - ego-mcp: Python 3.14 で古い ChromaDB を読み込むための互換処理(Pydantic / `typing.ByteString`)を削除 — ChromaDB 1.5.9 では不要

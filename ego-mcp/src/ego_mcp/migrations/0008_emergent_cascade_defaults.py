@@ -11,11 +11,11 @@ TARGET_VERSION = "1.1.0"
 _BACKUP_FILENAME = "desires.pre_0008_emergent_cascade.json"
 
 _DEFAULTS: dict[str, dict[str, float]] = {
-    "curiosity":           {"grasp_something": 0.5},
-    "information_hunger":  {"grasp_something": 0.5},
-    "social_thirst":       {"be_with_someone": 0.5},
-    "resonance":           {"be_with_someone": 0.5},
-    "cognitive_coherence": {"feel_safe":       0.5},
+    "curiosity": {"grasp_something": 0.5},
+    "information_hunger": {"grasp_something": 0.5},
+    "social_thirst": {"be_with_someone": 0.5},
+    "resonance": {"be_with_someone": 0.5},
+    "cognitive_coherence": {"feel_safe": 0.5},
 }
 
 
@@ -52,7 +52,7 @@ def up(data_dir: Path) -> None:
 
     try:
         payload = json.loads(catalog_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return
 
     if not isinstance(payload, dict):

@@ -129,9 +129,7 @@ def test_person_unlinked_ignores_linked_memories() -> None:
     memories = [_memory(f"m{i}", persons=["p1"]) for i in range(HOLES_PERSON_MIN)]
     # One of them gains a link, dropping the person below the threshold.
     memories.append(_memory("other"))
-    memories[0].linked_ids = [
-        MemoryLink(target_id="other", link_type=LinkType.RELATED)
-    ]
+    memories[0].linked_ids = [MemoryLink(target_id="other", link_type=LinkType.RELATED)]
     assert _of_kind(_compute(memories), "person_unlinked") == []
 
 
@@ -313,8 +311,7 @@ def _crowded_snapshot() -> tuple[list[Memory], list[Notion]]:
     memories: list[Memory] = []
     for person in ("p_a", "p_b", "p_c"):
         memories.extend(
-            _memory(f"{person}_{i}", persons=[person], access_count=9)
-            for i in range(6)
+            _memory(f"{person}_{i}", persons=[person], access_count=9) for i in range(6)
         )
     for tag, total in (("a", 6), ("b", 9), ("c", 8), ("d", 7)):
         memories.extend(_memory(f"{tag}{i}", tags=[tag]) for i in range(total))

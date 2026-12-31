@@ -10,14 +10,13 @@ from typing import Any, cast
 
 import pytest
 
-import ego_mcp._server_backend_handlers as backend_handlers_mod
+import ego_mcp._server_backend_consolidate as consolidate_mod
 from ego_mcp._memory_serialization import links_to_json, memory_to_chromadb
 from ego_mcp._server_runtime import get_tool_metadata, reset_tool_metadata
 from ego_mcp.config import EgoConfig
 from ego_mcp.consolidation import (
     ConsolidationEngine,
     ConsolidationStats,
-    MergeCandidate,
 )
 from ego_mcp.embedding import EgoEmbeddingFunction, EmbeddingProvider
 from ego_mcp.memory import MemoryStore
@@ -31,17 +30,7 @@ from ego_mcp.types import (
     MemorySearchResult,
     Notion,
 )
-
-
-class FakeEmbeddingProvider:
-    async def embed(self, texts: list[str]) -> list[list[float]]:
-        vectors: list[list[float]] = []
-        for text in texts:
-            seed = hash(text) % 1000
-            vec = [((seed + i) % 100) / 100.0 for i in range(64)]
-            norm = sum(x * x for x in vec) ** 0.5
-            vectors.append([x / norm for x in vec])
-        return vectors
+from tests.fakes import FakeEmbeddingProvider
 
 
 @pytest.fixture
@@ -132,8 +121,14 @@ class TestConsolidationEngine:
         candidate = stats.merge_candidates[0]
         assert {candidate.memory_a_id, candidate.memory_b_id} == {m1.id, m2.id}
         assert candidate.distance == pytest.approx(0.05)
-        assert candidate.snippet_a == m1.content[:100] or candidate.snippet_a == m2.content[:100]
-        assert candidate.snippet_b == m1.content[:100] or candidate.snippet_b == m2.content[:100]
+        assert (
+            candidate.snippet_a == m1.content[:100]
+            or candidate.snippet_a == m2.content[:100]
+        )
+        assert (
+            candidate.snippet_b == m1.content[:100]
+            or candidate.snippet_b == m2.content[:100]
+        )
 
     @pytest.mark.asyncio
     async def test_merge_threshold_filters_out_candidates(
@@ -157,7 +152,9 @@ class TestConsolidationEngine:
         assert stats.merge_candidates == ()
 
     @pytest.mark.asyncio
-    async def test_max_merge_candidates_limits_results(self, store: MemoryStore) -> None:
+    async def test_max_merge_candidates_limits_results(
+        self, store: MemoryStore
+    ) -> None:
         m1 = await store.save(content="limit pair 1a")
         m2 = await store.save(content="limit pair 1b")
         m3 = await store.save(content="limit pair 2a")
@@ -297,41 +294,6 @@ class TestConsolidationEngine:
             stats.merge_candidates[0].memory_b_id,
         } == {near_duplicate.id, ordinary.id}
 
-    def test_to_dict_includes_merge_candidates(self) -> None:
-        stats = ConsolidationStats(
-            replay_events=1,
-            coactivation_updates=2,
-            link_updates=3,
-            refreshed_memories=4,
-            pruned_links=5,
-            emotion_links=6,
-            theme_links=7,
-            cross_category_links=8,
-            notions_created=9,
-            detected_clusters=(("mem_a", "mem_b", "mem_c"),),
-            merge_candidates=(
-                MergeCandidate(
-                    memory_a_id="mem_a",
-                    memory_b_id="mem_b",
-                    distance=0.07,
-                    snippet_a="alpha",
-                    snippet_b="beta",
-                ),
-            ),
-        )
-        payload = stats.to_dict()
-        assert "merge_candidates" in payload
-        merge_candidates = payload["merge_candidates"]
-        assert isinstance(merge_candidates, list)
-        assert merge_candidates[0]["memory_a_id"] == "mem_a"
-        assert merge_candidates[0]["distance"] == pytest.approx(0.07)
-        assert payload["pruned_links"] == 5
-        assert payload["emotion_links"] == 6
-        assert payload["theme_links"] == 7
-        assert payload["cross_category_links"] == 8
-        assert payload["notions_created"] == 9
-        assert payload["detected_clusters"] == [["mem_a", "mem_b", "mem_c"]]
-
     @pytest.mark.asyncio
     async def test_no_similar_memories_yields_empty_merge_candidates(
         self, store: MemoryStore
@@ -384,7 +346,10 @@ class TestConsolidationEngine:
         assert stats.replay_events == 0
         assert len(stats.merge_candidates) == 1
         pair = stats.merge_candidates[0]
-        assert {pair.memory_a_id, pair.memory_b_id} == {recent_memory.id, older_memory.id}
+        assert {pair.memory_a_id, pair.memory_b_id} == {
+            recent_memory.id,
+            older_memory.id,
+        }
 
     @pytest.mark.asyncio
     async def test_detected_clusters_reports_fully_connected_groups(
@@ -401,7 +366,9 @@ class TestConsolidationEngine:
         engine = ConsolidationEngine()
         stats = await engine.run(store, window_hours=24)
 
-        assert any(set(cluster) == {m1.id, m2.id, m3.id} for cluster in stats.detected_clusters)
+        assert any(
+            set(cluster) == {m1.id, m2.id, m3.id} for cluster in stats.detected_clusters
+        )
 
     @pytest.mark.asyncio
     async def test_run_prunes_low_confidence_links(self, store: MemoryStore) -> None:
@@ -537,7 +504,7 @@ class TestConsolidationEngine:
     ) -> None:
         notion_store = NotionStore(config.data_dir / "notions.json")
         monkeypatch.setattr(
-            backend_handlers_mod,
+            consolidate_mod,
             "get_notion_store",
             lambda: notion_store,
         )
@@ -564,7 +531,7 @@ class TestConsolidationEngine:
         await store.link_memories(m1.id, m3.id)
         await store.link_memories(m2.id, m3.id)
 
-        result = await backend_handlers_mod._handle_consolidate(
+        result = await consolidate_mod._handle_consolidate(
             store,
             ConsolidationEngine(),
         )
@@ -611,7 +578,7 @@ class TestConsolidationEngine:
             def get_client(self) -> FakeClient:
                 return FakeClient()
 
-        person_memory_ids = backend_handlers_mod._load_person_memory_ids(
+        person_memory_ids = consolidate_mod._load_person_memory_ids(
             FakeMemory(data_dir),  # type: ignore[arg-type]
         )
 
@@ -626,7 +593,7 @@ class TestConsolidationEngine:
     ) -> None:
         notion_store = NotionStore(config.data_dir / "notions.json")
         monkeypatch.setattr(
-            backend_handlers_mod,
+            consolidate_mod,
             "get_notion_store",
             lambda: notion_store,
         )
@@ -693,7 +660,7 @@ class TestConsolidationEngine:
                     detected_clusters=((m1.id, m2.id, m3.id),),
                 )
 
-        result = await backend_handlers_mod._handle_consolidate(
+        result = await consolidate_mod._handle_consolidate(
             store,
             FakeConsolidation(),  # type: ignore[arg-type]
         )
@@ -734,7 +701,7 @@ class TestConsolidationEngine:
                 last_reinforced="2026-02-11T12:00:00+00:00",
             )
         )
-        monkeypatch.setattr(backend_handlers_mod, "get_notion_store", lambda: notion_store)
+        monkeypatch.setattr(consolidate_mod, "get_notion_store", lambda: notion_store)
         monkeypatch.setattr(
             "ego_mcp.notion.timezone_utils.now",
             lambda: datetime.fromisoformat("2026-02-20T12:00:00+00:00"),
@@ -749,7 +716,7 @@ class TestConsolidationEngine:
                     refreshed_memories=0,
                 )
 
-        result = await backend_handlers_mod._handle_consolidate(
+        result = await consolidate_mod._handle_consolidate(
             store,
             FakeConsolidation(),  # type: ignore[arg-type]
         )
@@ -807,7 +774,7 @@ class TestConsolidationEngine:
                 last_reinforced="2026-01-01T12:00:00+00:00",
             )
         )
-        monkeypatch.setattr(backend_handlers_mod, "get_notion_store", lambda: notion_store)
+        monkeypatch.setattr(consolidate_mod, "get_notion_store", lambda: notion_store)
         monkeypatch.setattr(
             "ego_mcp.notion.timezone_utils.now",
             lambda: datetime.fromisoformat("2026-02-20T12:00:00+00:00"),
@@ -822,7 +789,7 @@ class TestConsolidationEngine:
                     refreshed_memories=0,
                 )
 
-        await backend_handlers_mod._handle_consolidate(
+        await consolidate_mod._handle_consolidate(
             store,
             FakeConsolidation(),  # type: ignore[arg-type]
         )
@@ -878,19 +845,21 @@ class TestPersonBackfill:
             rels_path = Path(config.data_dir) / "relationships" / "models.json"
             rels_path.parent.mkdir(parents=True, exist_ok=True)
             rels_path.write_text(
-                json.dumps({
-                    "alice": {
-                        "name": "Alice",
-                        "trust_level": 0.7,
-                        "total_interactions": 10,
-                        "shared_episode_ids": [ep_id],
+                json.dumps(
+                    {
+                        "alice": {
+                            "name": "Alice",
+                            "trust_level": 0.7,
+                            "total_interactions": 10,
+                            "shared_episode_ids": [ep_id],
+                        }
                     }
-                }),
+                ),
                 encoding="utf-8",
             )
 
             engine = ConsolidationEngine()
-            text = await backend_handlers_mod._handle_consolidate(store, engine)
+            text = await consolidate_mod._handle_consolidate(store, engine)
 
             # Verify backfill was reported
             assert "Backfilled involved_person_ids" in text
@@ -942,19 +911,21 @@ class TestPersonBackfill:
             rels_path = Path(config.data_dir) / "relationships" / "models.json"
             rels_path.parent.mkdir(parents=True, exist_ok=True)
             rels_path.write_text(
-                json.dumps({
-                    "alice": {
-                        "name": "Alice",
-                        "trust_level": 0.7,
-                        "total_interactions": 10,
-                        "shared_episode_ids": [ep_id],
+                json.dumps(
+                    {
+                        "alice": {
+                            "name": "Alice",
+                            "trust_level": 0.7,
+                            "total_interactions": 10,
+                            "shared_episode_ids": [ep_id],
+                        }
                     }
-                }),
+                ),
                 encoding="utf-8",
             )
 
             engine = ConsolidationEngine()
-            text = await backend_handlers_mod._handle_consolidate(store, engine)
+            text = await consolidate_mod._handle_consolidate(store, engine)
 
             # First run backfills to ["alice"]. Now persist ["bob"] to ChromaDB
             # to verify the second run skips already-populated memories.
@@ -970,7 +941,7 @@ class TestPersonBackfill:
             )
 
             # Second run should not backfill since involved_person_ids is now set
-            text = await backend_handlers_mod._handle_consolidate(store, engine)
+            text = await consolidate_mod._handle_consolidate(store, engine)
             assert "Backfilled involved_person_ids" not in text
 
             # Verify involved_person_ids was NOT changed to ["alice"]
@@ -1017,24 +988,27 @@ class TestPersonBackfill:
             rels_path = Path(config.data_dir) / "relationships" / "models.json"
             rels_path.parent.mkdir(parents=True, exist_ok=True)
             rels_path.write_text(
-                json.dumps({
-                    "alice": {
-                        "name": "Alice",
-                        "trust_level": 0.7,
-                        "total_interactions": 10,
-                        "shared_episode_ids": [ep_id],
+                json.dumps(
+                    {
+                        "alice": {
+                            "name": "Alice",
+                            "trust_level": 0.7,
+                            "total_interactions": 10,
+                            "shared_episode_ids": [ep_id],
+                        }
                     }
-                }),
+                ),
                 encoding="utf-8",
             )
 
             engine = ConsolidationEngine()
-            text = await backend_handlers_mod._handle_consolidate(store, engine)
+            text = await consolidate_mod._handle_consolidate(store, engine)
 
             # Should report backfilling at most 50 (set order is non-deterministic)
             assert "Backfilled involved_person_ids for" in text
             # Count how many memories were actually backfilled by checking the count
             import re
+
             match = re.search(r"Backfilled involved_person_ids for (\d+)", text)
             assert match is not None
             backfilled_count = int(match.group(1))
@@ -1062,19 +1036,21 @@ class TestPersonBackfill:
             rels_path = Path(config.data_dir) / "relationships" / "models.json"
             rels_path.parent.mkdir(parents=True, exist_ok=True)
             rels_path.write_text(
-                json.dumps({
-                    "alice": {
-                        "name": "Alice",
-                        "trust_level": 0.7,
-                        "total_interactions": 10,
-                        "shared_episode_ids": [],
+                json.dumps(
+                    {
+                        "alice": {
+                            "name": "Alice",
+                            "trust_level": 0.7,
+                            "total_interactions": 10,
+                            "shared_episode_ids": [],
+                        }
                     }
-                }),
+                ),
                 encoding="utf-8",
             )
 
             engine = ConsolidationEngine()
-            text = await backend_handlers_mod._handle_consolidate(store, engine)
+            text = await consolidate_mod._handle_consolidate(store, engine)
 
             # Should not report backfill
             assert "Backfilled involved_person_ids" not in text

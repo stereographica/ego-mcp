@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from ego_mcp import timezone_utils
 from ego_mcp.types import Emotion, Memory
@@ -40,18 +40,6 @@ _EMOTION_TO_DESIRE: dict[Emotion, tuple[str, float]] = {
 _RESTFUL_EMOTIONS = frozenset({Emotion.NEUTRAL, Emotion.CALM, Emotion.PEACEFUL})
 
 
-def _parse_iso(value: str) -> datetime | None:
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone_utils.app_timezone())
-    return parsed
-
-
 class ImpulseManager:
     def __init__(self) -> None:
         self._pending_boosts: dict[str, float] = {}
@@ -62,7 +50,7 @@ class ImpulseManager:
         now = timezone_utils.now()
         active: dict[str, str] = {}
         for memory_id, expiry in self._cooldowns.items():
-            parsed = _parse_iso(expiry)
+            parsed = timezone_utils.parse_iso(expiry)
             if parsed is not None and parsed > now:
                 active[memory_id] = expiry
         self._cooldowns = active

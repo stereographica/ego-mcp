@@ -40,7 +40,11 @@ def _load_source_memories(data_dir: Path, memory_ids: list[str]) -> list[Memory]
             continue
         memories_by_id[memory_id] = memory_from_chromadb(memory_id, document, metadata)
 
-    return [memories_by_id[memory_id] for memory_id in memory_ids if memory_id in memories_by_id]
+    return [
+        memories_by_id[memory_id]
+        for memory_id in memory_ids
+        if memory_id in memories_by_id
+    ]
 
 
 def up(data_dir: Path) -> None:

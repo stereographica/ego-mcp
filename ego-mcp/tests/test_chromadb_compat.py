@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import ego_mcp._server_runtime as runtime_mod
 import ego_mcp.server as server_mod
 from ego_mcp.chromadb_compat import load_chromadb
 from ego_mcp.config import EgoConfig
@@ -31,8 +32,8 @@ def test_init_server_uses_real_chromadb_client(tmp_path: Path) -> None:
     )
 
     server_mod.init_server(config)
-    assert server_mod._memory is not None
-    client = server_mod._memory.get_client()
+    assert runtime_mod.current.memory is not None
+    client = runtime_mod.current.memory.get_client()
     assert client.__class__.__module__.startswith("chromadb.")
 
 

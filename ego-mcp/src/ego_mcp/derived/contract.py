@@ -18,6 +18,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ego_mcp import timezone_utils
+
 logger = logging.getLogger(__name__)
 
 DERIVED_SCHEMA_VERSION = 1
@@ -83,15 +85,6 @@ def write_lens_file(data_dir: Path, file: DerivedFile) -> Path:
     return path
 
 
-def _parse_iso(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        return datetime.fromisoformat(value)
-    except ValueError:
-        return None
-
-
 def read_lens_file(data_dir: Path, lens: str, *, now: datetime) -> DerivedFile | None:
     """Read one lens file, or return ``None`` for every failure mode.
 
@@ -126,17 +119,11 @@ def read_lens_file(data_dir: Path, lens: str, *, now: datetime) -> DerivedFile |
         return None
 
     valid_until_raw = payload.get("valid_until")
-    valid_until = _parse_iso(valid_until_raw)
+    valid_until = timezone_utils.parse_like(valid_until_raw, now)
     if valid_until is None:
         logger.debug("Derived file valid_until unparsable (%s)", path)
         return None
-
-    comparable_now = now
-    if valid_until.tzinfo is None and now.tzinfo is not None:
-        valid_until = valid_until.replace(tzinfo=now.tzinfo)
-    elif valid_until.tzinfo is not None and now.tzinfo is None:
-        comparable_now = now.replace(tzinfo=valid_until.tzinfo)
-    if valid_until <= comparable_now:
+    if valid_until <= now:
         logger.debug("Derived file expired (%s)", path)
         return None
 
@@ -239,14 +226,15 @@ class DerivedReader:
         stamps = [
             marked_at
             for key, marked_at in self._load_marks().items()
-            if key.startswith(prefix) and _parse_iso(marked_at) is not None
+            if key.startswith(prefix)
+            and timezone_utils.parse_iso(marked_at) is not None
         ]
         if not stamps:
             return None
         # Marks are written by mark_surfaced with a single timezone, so the ISO
         # strings order the same way the datetimes do — the same ordering the
         # cap eviction uses.
-        return _parse_iso(max(stamps))
+        return timezone_utils.parse_iso(max(stamps))
 
     def mark_surfaced(self, key: str, *, now: datetime) -> None:
         """Record ``key`` as presented, evicting the oldest marks past the cap."""

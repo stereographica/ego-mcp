@@ -26,15 +26,9 @@ def is_precious(memory: Memory) -> bool:
 
 
 def is_unarrived_anticipation(memory: Memory, now: datetime) -> bool:
-    value = getattr(memory, "anticipated_at", "")
-    if not isinstance(value, str) or not value:
+    target = timezone_utils.parse_iso(getattr(memory, "anticipated_at", ""))
+    if target is None:
         return False
-    try:
-        target = datetime.fromisoformat(value)
-    except ValueError:
-        return False
-    if target.tzinfo is None:
-        target = target.replace(tzinfo=timezone_utils.app_timezone())
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone_utils.app_timezone())
     return target > now

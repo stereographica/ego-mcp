@@ -9,8 +9,15 @@ from ego_mcp.relationship import RelationshipStore
 from ego_mcp.types import Memory, MemorySearchResult
 
 
-def _make_result(person_ids: list[str], timestamp: str = "2026-01-15T10:00:00+00:00") -> MemorySearchResult:
-    mem = Memory(id=f"mem_{timestamp}", content="test", timestamp=timestamp, involved_person_ids=person_ids)
+def _make_result(
+    person_ids: list[str], timestamp: str = "2026-01-15T10:00:00+00:00"
+) -> MemorySearchResult:
+    mem = Memory(
+        id=f"mem_{timestamp}",
+        content="test",
+        timestamp=timestamp,
+        involved_person_ids=person_ids,
+    )
     return MemorySearchResult(memory=mem)
 
 

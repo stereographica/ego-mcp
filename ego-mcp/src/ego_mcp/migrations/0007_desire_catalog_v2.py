@@ -84,7 +84,7 @@ def up(data_dir: Path) -> None:
 
     try:
         payload = json.loads(catalog_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return
 
     if not isinstance(payload, dict):
