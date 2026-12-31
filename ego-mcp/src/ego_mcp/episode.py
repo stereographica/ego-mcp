@@ -8,13 +8,20 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from ego_mcp import timezone_utils
 from ego_mcp.chromadb_compat import load_chromadb
 
 if TYPE_CHECKING:
     from ego_mcp.memory import MemoryStore
+    from ego_mcp.types import Memory
 
 logger = logging.getLogger(__name__)
 chromadb = load_chromadb()
+
+
+def shared_summary_excerpt(content: str) -> str:
+    """The part of a memory quoted in the summary of its shared episode."""
+    return content[:100]
 
 
 @dataclass
@@ -85,7 +92,7 @@ class EpisodeStore:
         if not memories:
             raise ValueError("No valid memories found for given IDs")
 
-        memories.sort(key=lambda m: m.timestamp)
+        memories.sort(key=lambda m: timezone_utils.sort_key(m.timestamp))
 
         episode = Episode(
             id=f"ep_{uuid.uuid4().hex[:12]}",
@@ -145,6 +152,16 @@ class EpisodeStore:
             found.append(Episode.from_metadata(eid, doc, meta))
         return found
 
+    async def forget_text(self, memory: Memory) -> None:
+        """Remove the text of a forgotten memory from episode summaries."""
+        excerpt = shared_summary_excerpt(memory.content)
+        if not excerpt:
+            return
+        for episode in await self.list_episodes(limit=int(self._collection.count())):
+            if memory.id in episode.memory_ids and excerpt in episode.summary:
+                summary = episode.summary.replace(excerpt, "(forgotten)")
+                self._collection.update(ids=[episode.id], documents=[summary])
+
     async def list_episodes(self, limit: int = 20) -> list[Episode]:
         """List all episodes, newest first."""
         total = int(self._collection.count())
@@ -160,5 +177,7 @@ class EpisodeStore:
             results["ids"], results["documents"], results["metadatas"]
         ):
             episodes.append(Episode.from_metadata(eid, doc, meta))
-        episodes.sort(key=lambda e: e.start_time, reverse=True)
+        episodes.sort(
+            key=lambda e: timezone_utils.sort_key(e.start_time), reverse=True
+        )
         return episodes[:limit]

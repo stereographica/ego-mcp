@@ -184,7 +184,7 @@ async def test_feed_gates_targets_and_updates_last_fed_at(
     q_fading = store.add_question("fading question", importance=2)
     _age_question(store, q_importance_one, now, 5)
     _age_question(store, q_active, now, 0)
-    _age_question(store, q_fading, now, 10)
+    _age_question(store, q_fading, now, 14.5)
     companion = _memory("m-companion")
     memory = FakeMemoryStore(
         by_query={"fading question": [_result(companion, 0.5)]},
@@ -214,7 +214,7 @@ async def test_feed_rotation_limit_boundary_and_duplicate_filter(
     for index in range(6):
         qid = store.add_question(f"q{index}", importance=2)
         last_fed = "" if index == 0 else f"2026-07-01T0{index}:00:00+00:00"
-        _age_question(store, qid, now, 10, last_fed_at=last_fed)
+        _age_question(store, qid, now, 14.5, last_fed_at=last_fed)
         question_ids.append(qid)
     existing = {"memory_id": "m_existing", "distance": 0.4, "added_at": "old", "kind": "companion"}
     store.update_question_fields(question_ids[0], {"companions": [existing]})
@@ -253,7 +253,7 @@ async def test_feed_no_candidates_only_rotates_last_fed_at(
     monkeypatch.setattr(timezone_utils, "now", lambda: now)
     store = SelfModelStore(config.data_dir / "self_model.json")
     qid = store.add_question("no candidates", importance=2)
-    _age_question(store, qid, now, 10)
+    _age_question(store, qid, now, 14.5)
     memory = FakeMemoryStore(
         by_query={
             "no candidates": [
@@ -280,7 +280,7 @@ async def test_feed_records_memory_tension_and_prefers_it_over_notion_tension(
     monkeypatch.setattr(timezone_utils, "now", lambda: now)
     store = SelfModelStore(config.data_dir / "self_model.json")
     qid = store.add_question("tension question", importance=2)
-    _age_question(store, qid, now, 10)
+    _age_question(store, qid, now, 14.5)
     left = _memory("m-left", tags=("shared", "topic"), valence=0.3)
     right = _memory("m-right", tags=("shared", "topic"), valence=-0.3)
     notion_store = NotionStore(config.data_dir / "notions.json")
@@ -308,7 +308,7 @@ async def test_feed_records_notion_tension_when_no_memory_pair(
     monkeypatch.setattr(timezone_utils, "now", lambda: now)
     store = SelfModelStore(config.data_dir / "self_model.json")
     qid = store.add_question("notion tension question", importance=2)
-    _age_question(store, qid, now, 10)
+    _age_question(store, qid, now, 14.5)
     near = _memory("near", tags=("near",))
     notion_store = NotionStore(config.data_dir / "notions.json")
     notion_store.save(Notion(id="n-left", label="left notion", tags=["near", "shared"], valence=0.5))
@@ -336,7 +336,7 @@ async def test_consolidate_feeds_questions_and_reports_verbatim_line(
     monkeypatch.setattr(timezone_utils, "now", lambda: now)
     store = SelfModelStore(config.data_dir / "self_model.json")
     qid = store.add_question("consolidate question", importance=2)
-    _age_question(store, qid, now, 10)
+    _age_question(store, qid, now, 14.5)
     companion = _memory("m1")
     memory = FakeMemoryStore(
         by_query={"consolidate question": [_result(companion, 0.5)]},
@@ -388,7 +388,7 @@ async def test_pick_and_build_resurfacing_block_clears_once_and_keeps_lineage(
         {"memory_id": "m2", "distance": 0.5, "added_at": "2026-07-01T11:00:00+00:00", "kind": "companion"},
         {"memory_id": "m3", "distance": 0.6, "added_at": "2026-07-01T12:00:00+00:00", "kind": "companion"},
     ]
-    _age_question(store, qid, now, 10, last_fed_at="2026-07-01T12:00:00+00:00", companions=companions)
+    _age_question(store, qid, now, 14.5, last_fed_at="2026-07-01T12:00:00+00:00", companions=companions)
     memories = {
         "m1": _memory("m1", content="private companion text", private=True),
         "m2": _memory("m2", content="second companion text"),
@@ -435,7 +435,7 @@ async def test_deleted_deposits_clear_without_presentation(
         {"memory_id": "gone2", "distance": 0.4, "added_at": "b", "kind": "companion"},
         {"notion_id": "n1", "paired_notion_id": "n2", "added_at": "c", "kind": "tension_notion"},
     ]
-    _age_question(store, qid, now, 10, companions=companions)
+    _age_question(store, qid, now, 14.5, companions=companions)
 
     block = await build_ripened_question_block(
         store,
@@ -466,7 +466,7 @@ async def test_wake_up_ripening_occupies_open_edges_and_introspect_then_falls_ba
         {"memory_id": "m2", "distance": 0.5, "added_at": "b", "kind": "companion"},
         {"memory_id": "m3", "distance": 0.6, "added_at": "c", "kind": "companion"},
     ]
-    _age_question(store, ripened_id, now, 10, companions=companions)
+    _age_question(store, ripened_id, now, 14.5, companions=companions)
     memory = FakeMemoryStore(
         by_id={
             "m1": _memory("m1", content="first companion"),
@@ -498,7 +498,7 @@ async def test_introspect_ripening_replaces_resurfacing_but_second_path_remains(
         store,
         qid,
         now,
-        10,
+        14.5,
         companions=[
             {"memory_id": "m1", "distance": 0.4, "added_at": "a", "kind": "companion"},
             {"memory_id": "m2", "distance": 0.5, "added_at": "b", "kind": "companion"},
@@ -519,7 +519,7 @@ async def test_introspect_ripening_replaces_resurfacing_but_second_path_remains(
 
     reloaded_store = SelfModelStore(config.data_dir / "self_model.json")
     q2 = reloaded_store.add_question("Ordinary forgotten edge", importance=2)
-    _age_question(reloaded_store, q2, now, 10)
+    _age_question(reloaded_store, q2, now, 14.5)
     triggered = await _handle_introspect(config, cast(Any, memory), cast(Any, FakeDesire()))
     assert "Resurfacing (you'd almost forgotten):" in triggered
     assert f"[{q2}] Ordinary forgotten edge" in triggered
@@ -692,7 +692,7 @@ async def test_attune_ripening_presence_probability_and_non_disclosure(
         store,
         qid,
         now,
-        10,
+        14.5,
         companions=[{"memory_id": "m1", "distance": 0.4, "added_at": "a", "kind": "companion"}],
     )
     monkeypatch.setattr("ego_mcp._server_surface_attune.random.random", lambda: 0.0)

@@ -254,7 +254,7 @@ class TestSelfModelStore:
                             "question": "Fading question",
                             "resolved": False,
                             "importance": 4,
-                            "created_at": (now - timedelta(days=60)).isoformat(),
+                            "created_at": (now - timedelta(days=85)).isoformat(),
                         },
                         {
                             "id": "q_dormant",
@@ -289,6 +289,10 @@ class TestQuestionSalience:
         self, importance: int, age_days: float, expected: float
     ) -> None:
         assert _calculate_salience(importance, age_days) == pytest.approx(expected)
+
+    def test_salience_halves_after_one_half_life(self) -> None:
+        # Documented half-life: importance * 14 days.
+        assert _calculate_salience(5, 70.0) == pytest.approx(0.5)
 
     def test_salience_decays_with_age(self) -> None:
         fresh = _calculate_salience(5, 0.0)

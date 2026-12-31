@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any, Protocol, runtime_checkable
 
 import httpx
@@ -15,6 +16,10 @@ from ego_mcp.config import EgoConfig
 
 
 _MAX_RETRY_DELAY = 60.0
+_RETRY_DELAYS = (1.0, 2.0, 4.0)
+# No further retry once this many seconds have passed.
+_RETRY_BUDGET = 45.0
+_TRANSIENT_STATUS = frozenset({429, 500, 502, 503, 504})
 
 
 def _parse_retry_after(header: str | None, fallback: float) -> float:
@@ -22,9 +27,47 @@ def _parse_retry_after(header: str | None, fallback: float) -> float:
     if header is None:
         return fallback
     try:
-        return min(float(header), _MAX_RETRY_DELAY)
+        delay = float(header)
     except (ValueError, OverflowError):
         return fallback
+    return min(delay, _MAX_RETRY_DELAY) if delay >= 0 else fallback
+
+
+def _is_transient(error: httpx.HTTPError) -> bool:
+    """Whether the same request may succeed a moment later."""
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code in _TRANSIENT_STATUS
+    # Refused or dropped connections and timeouts.
+    return isinstance(error, httpx.TransportError)
+
+
+async def _post_with_retry(
+    url: str, payload: dict[str, Any], headers: dict[str, str]
+) -> dict[str, Any]:
+    """HTTP POST, retried with increasing delays on transient failures."""
+    started = time.monotonic()
+    for delay in _RETRY_DELAYS:
+        try:
+            return await _post(url, payload, headers)
+        except httpx.HTTPError as error:
+            # Requests that hang use up their timeout each; do not stack those.
+            out_of_time = time.monotonic() - started > _RETRY_BUDGET
+            if not _is_transient(error) or out_of_time:
+                raise
+            header = None
+            if isinstance(error, httpx.HTTPStatusError):
+                header = error.response.headers.get("retry-after")
+            await asyncio.sleep(_parse_retry_after(header, delay))
+    return await _post(url, payload, headers)
+
+
+async def _post(
+    url: str, payload: dict[str, Any], headers: dict[str, str]
+) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.post(url, json=payload, headers=headers)
+    response.raise_for_status()
+    return response.json()  # type: ignore[no-any-return]
 
 
 Documents = list[str]
@@ -64,38 +107,8 @@ class GeminiEmbeddingProvider:
         # A header, never a query parameter: httpx puts the full URL into its INFO
         # log and into the message of every HTTP error.
         headers = {"x-goog-api-key": self._api_key}
-        response = await self._request_with_retry(url, payload, headers)
+        response = await _post_with_retry(url, payload, headers)
         return [e["values"] for e in response["embeddings"]]
-
-    async def _request_with_retry(
-        self,
-        url: str,
-        payload: dict[str, Any],
-        headers: dict[str, str],
-        max_retries: int = 3,
-    ) -> dict[str, Any]:
-        """HTTP POST with exponential backoff on 429."""
-        fallback_delays = [1.0, 2.0, 4.0]
-        last_error: httpx.HTTPStatusError | None = None
-
-        for attempt in range(max_retries + 1):
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(url, json=payload, headers=headers)
-            try:
-                resp.raise_for_status()
-                return resp.json()  # type: ignore[no-any-return]
-            except httpx.HTTPStatusError as e:
-                if resp.status_code == 429 and attempt < max_retries:
-                    last_error = e
-                    delay = _parse_retry_after(
-                        resp.headers.get("retry-after"), fallback_delays[attempt]
-                    )
-                    await asyncio.sleep(delay)
-                    continue
-                raise
-
-        assert last_error is not None
-        raise last_error  # pragma: no cover
 
 
 class OpenAIEmbeddingProvider:
@@ -115,39 +128,9 @@ class OpenAIEmbeddingProvider:
         headers = {"Authorization": f"Bearer {self._api_key}"}
         payload = {"model": self._model, "input": texts}
 
-        response = await self._request_with_retry(url, payload, headers)
+        response = await _post_with_retry(url, payload, headers)
         sorted_data = sorted(response["data"], key=lambda x: x["index"])
         return [d["embedding"] for d in sorted_data]
-
-    async def _request_with_retry(
-        self,
-        url: str,
-        payload: dict[str, Any],
-        headers: dict[str, str],
-        max_retries: int = 3,
-    ) -> dict[str, Any]:
-        """HTTP POST with exponential backoff on 429."""
-        fallback_delays = [1.0, 2.0, 4.0]
-        last_error: httpx.HTTPStatusError | None = None
-
-        for attempt in range(max_retries + 1):
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(url, json=payload, headers=headers)
-            try:
-                resp.raise_for_status()
-                return resp.json()  # type: ignore[no-any-return]
-            except httpx.HTTPStatusError as e:
-                if resp.status_code == 429 and attempt < max_retries:
-                    last_error = e
-                    delay = _parse_retry_after(
-                        resp.headers.get("retry-after"), fallback_delays[attempt]
-                    )
-                    await asyncio.sleep(delay)
-                    continue
-                raise
-
-        assert last_error is not None
-        raise last_error  # pragma: no cover
 
 
 def create_embedding_provider(config: EgoConfig) -> EmbeddingProvider:

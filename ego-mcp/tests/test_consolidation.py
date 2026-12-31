@@ -65,6 +65,19 @@ class TestConsolidationEngine:
     def _result(memory: Memory, distance: float) -> MemorySearchResult:
         return MemorySearchResult(memory=memory, distance=distance, score=distance)
 
+    @staticmethod
+    def _set_neighbors(
+        monkeypatch: pytest.MonkeyPatch,
+        store: MemoryStore,
+        mapping: dict[str, list[MemorySearchResult]],
+    ) -> None:
+        """Fix the neighbours of each memory; the first result is the memory itself."""
+        neighbors = {
+            results[0].memory.id: {r.memory.id: r.distance for r in results[1:]}
+            for results in mapping.values()
+        }
+        monkeypatch.setattr(store, "neighbor_distances", lambda _ids, k: neighbors)
+
     @pytest.mark.asyncio
     async def test_replay_increases_coactivation(self, store: MemoryStore) -> None:
         m1 = await store.save(content="First memory")
@@ -106,12 +119,9 @@ class TestConsolidationEngine:
             m3.content: [self._result(m3, 0.0)],
         }
 
-        async def fake_search(query: str, **_kwargs: object) -> list[MemorySearchResult]:
-            return list(mapping.get(query, []))
-
         engine = ConsolidationEngine()
         monkeypatch = pytest.MonkeyPatch()
-        monkeypatch.setattr(store, "search", fake_search)
+        self._set_neighbors(monkeypatch, store, mapping)
         try:
             stats = await engine.run(store, window_hours=24, merge_threshold=0.10)
         finally:
@@ -135,12 +145,9 @@ class TestConsolidationEngine:
             m2.content: [self._result(m2, 0.0), self._result(m1, 0.11)],
         }
 
-        async def fake_search(query: str, **_kwargs: object) -> list[MemorySearchResult]:
-            return list(mapping.get(query, []))
-
         engine = ConsolidationEngine()
         monkeypatch = pytest.MonkeyPatch()
-        monkeypatch.setattr(store, "search", fake_search)
+        self._set_neighbors(monkeypatch, store, mapping)
         try:
             stats = await engine.run(store, window_hours=24, merge_threshold=0.10)
         finally:
@@ -165,12 +172,9 @@ class TestConsolidationEngine:
             m6.content: [self._result(m6, 0.0), self._result(m5, 0.05)],
         }
 
-        async def fake_search(query: str, **_kwargs: object) -> list[MemorySearchResult]:
-            return list(mapping.get(query, []))
-
         engine = ConsolidationEngine()
         monkeypatch = pytest.MonkeyPatch()
-        monkeypatch.setattr(store, "search", fake_search)
+        self._set_neighbors(monkeypatch, store, mapping)
         try:
             stats = await engine.run(
                 store,
@@ -194,12 +198,9 @@ class TestConsolidationEngine:
             m2.content: [self._result(m2, 0.0), self._result(m1, 0.03)],
         }
 
-        async def fake_search(query: str, **_kwargs: object) -> list[MemorySearchResult]:
-            return list(mapping.get(query, []))
-
         engine = ConsolidationEngine()
         monkeypatch = pytest.MonkeyPatch()
-        monkeypatch.setattr(store, "search", fake_search)
+        self._set_neighbors(monkeypatch, store, mapping)
         try:
             stats = await engine.run(store, window_hours=24)
         finally:
@@ -236,12 +237,9 @@ class TestConsolidationEngine:
             ],
         }
 
-        async def fake_search(query: str, **_kwargs: object) -> list[MemorySearchResult]:
-            return list(mapping.get(query, []))
-
         engine = ConsolidationEngine()
         monkeypatch = pytest.MonkeyPatch()
-        monkeypatch.setattr(store, "search", fake_search)
+        self._set_neighbors(monkeypatch, store, mapping)
         try:
             stats = await engine.run(store, window_hours=24, merge_threshold=0.10)
         finally:
@@ -284,12 +282,9 @@ class TestConsolidationEngine:
             ],
         }
 
-        async def fake_search(query: str, **_kwargs: object) -> list[MemorySearchResult]:
-            return list(mapping.get(query, []))
-
         engine = ConsolidationEngine()
         monkeypatch = pytest.MonkeyPatch()
-        monkeypatch.setattr(store, "search", fake_search)
+        self._set_neighbors(monkeypatch, store, mapping)
         try:
             stats = await engine.run(store, window_hours=24, merge_threshold=0.10)
         finally:
@@ -347,12 +342,9 @@ class TestConsolidationEngine:
             m2.content: [self._result(m2, 0.0)],
         }
 
-        async def fake_search(query: str, **_kwargs: object) -> list[MemorySearchResult]:
-            return list(mapping.get(query, []))
-
         engine = ConsolidationEngine()
         monkeypatch = pytest.MonkeyPatch()
-        monkeypatch.setattr(store, "search", fake_search)
+        self._set_neighbors(monkeypatch, store, mapping)
         try:
             stats = await engine.run(store, window_hours=24, merge_threshold=0.10)
         finally:
@@ -369,19 +361,21 @@ class TestConsolidationEngine:
         recent_memory = await store.save(content="single recent memory")
         older_memory = await store.save(content="older duplicate-ish memory")
 
-        async def fake_list_recent(*_args: object, **_kwargs: object) -> list[Memory]:
-            return [recent_memory]
+        older_memory.timestamp = (
+            datetime.now(timezone.utc) - timedelta(days=3)
+        ).isoformat()
+        store._ensure_connected().update(
+            ids=[older_memory.id], metadatas=[memory_to_chromadb(older_memory)]
+        )
 
-        async def fake_search(query: str, **_kwargs: object) -> list[MemorySearchResult]:
-            if query == recent_memory.content:
-                return [
-                    self._result(recent_memory, 0.0),
-                    self._result(older_memory, 0.08),
-                ]
-            return []
+        mapping = {
+            recent_memory.content: [
+                self._result(recent_memory, 0.0),
+                self._result(older_memory, 0.08),
+            ]
+        }
 
-        monkeypatch.setattr(store, "list_recent", fake_list_recent)
-        monkeypatch.setattr(store, "search", fake_search)
+        self._set_neighbors(monkeypatch, store, mapping)
 
         engine = ConsolidationEngine()
         stats = await engine.run(store, window_hours=24, merge_threshold=0.10)
@@ -508,19 +502,7 @@ class TestConsolidationEngine:
             cross_b.content: [self._result(cross_b, 0.0), self._result(cross_a, 0.20)],
         }
 
-        async def fake_search(query: str, **_kwargs: object) -> list[MemorySearchResult]:
-            memory_map = {
-                emotion_a.content: emotion_a,
-                theme_a.content: theme_a,
-                cross_a.content: cross_a,
-                emotion_b.content: emotion_b,
-                theme_b.content: theme_b,
-                cross_b.content: cross_b,
-            }
-            current = memory_map[query]
-            return list(mapping.get(query, [self._result(current, 0.0)]))
-
-        monkeypatch.setattr(store, "search", fake_search)
+        self._set_neighbors(monkeypatch, store, mapping)
 
         stats = await ConsolidationEngine().run(store, window_hours=24)
         emotion_loaded = await store.get_by_id(emotion_a.id)

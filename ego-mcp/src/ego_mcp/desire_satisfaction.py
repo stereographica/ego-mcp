@@ -40,12 +40,14 @@ class SignalEmbeddingCache:
     By persisting their embeddings, ``remember`` only needs to embed the
     content text (1 API call) instead of content + all signals.
 
-    The cache is keyed by a SHA-256 fingerprint of the sorted signal texts.
+    The cache is keyed by a SHA-256 fingerprint of the embedding model and
+    the sorted signal texts; vectors of two models are not comparable.
     When the catalog changes (via ``configure_desires`` or direct edit of
     ``desires.json``), the fingerprint misses and embeddings are recomputed.
     """
 
-    def __init__(self, cache_path: Path) -> None:
+    def __init__(self, cache_path: Path, model: str = "") -> None:
+        self._model = model
         self._path = cache_path
         self._fingerprint: str = ""
         self._signals: list[tuple[str, str]] = []
@@ -60,7 +62,7 @@ class SignalEmbeddingCache:
         embed_fn: Callable[[list[str]], list[list[float]]],
     ) -> tuple[list[tuple[str, str]], list[list[float]]]:
         """Return (signals, embeddings), using cache when possible."""
-        fp = _compute_fingerprint(catalog)
+        fp = _compute_fingerprint(catalog, self._model)
         if fp == self._fingerprint and self._embeddings:
             return self._signals, self._embeddings
 
@@ -108,9 +110,9 @@ class SignalEmbeddingCache:
             json.dump(payload, f, ensure_ascii=False)
 
 
-def _compute_fingerprint(catalog: DesireCatalog) -> str:
-    """SHA-256 of sorted signal texts.  Deterministic across restarts."""
-    parts: list[str] = []
+def _compute_fingerprint(catalog: DesireCatalog, model: str) -> str:
+    """SHA-256 of the embedding model and sorted signal texts."""
+    parts = [model]
     for desire_id, config in sorted(catalog.fixed_desires.items()):
         for signal in sorted(config.satisfaction_signals):
             parts.append(f"{desire_id}:{signal}")

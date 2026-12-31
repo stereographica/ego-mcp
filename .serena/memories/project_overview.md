@@ -56,7 +56,6 @@ MCP server providing cognitive scaffolding tools for AI personality continuity.
 | `self_model.py`     | Self-model representation                |
 | `interoception.py`  | Internal state sensing                   |
 | `workspace_sync.py` | Workspace synchronization                |
-| `local_chromadb.py` | Local ChromaDB implementation            |
 | `chromadb_compat.py`| ChromaDB compatibility layer             |
 | `logging_utils.py`  | Logging utilities                        |
 

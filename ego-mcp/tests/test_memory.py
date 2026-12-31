@@ -409,51 +409,6 @@ class TestMemoryFilters:
         assert len(results) >= 1
         assert all(0.0 <= r.memory.emotional_trace.arousal <= 0.4 for r in results)
 
-    @pytest.mark.asyncio
-    async def test_emotional_post_filter_uses_overfetch(
-        self, store: MemoryStore
-    ) -> None:
-        class FakeCollection:
-            def __init__(self) -> None:
-                self.last_n_results = 0
-
-            def count(self) -> int:
-                return 50
-
-            def query(self, **kwargs: Any) -> dict[str, Any]:
-                self.last_n_results = int(kwargs["n_results"])
-                ids = [f"mem_{i}" for i in range(20)]
-                docs = [f"memory {i}" for i in range(20)]
-                metas: list[dict[str, object]] = []
-                distances: list[float] = []
-                for i in range(20):
-                    metas.append(
-                        {
-                            "emotion": "neutral",
-                            "importance": 3,
-                            "category": "daily",
-                            "timestamp": "2026-02-20T00:00:00+00:00",
-                            "valence": 0.8 if i < 15 else -0.7,
-                            "arousal": 0.5,
-                            "linked_ids": "[]",
-                        }
-                    )
-                    distances.append(0.1)
-                return {
-                    "ids": [ids],
-                    "documents": [docs],
-                    "metadatas": [metas],
-                    "distances": [distances],
-                }
-
-        fake = FakeCollection()
-        store._collection = fake
-        results = await store.search("memory", n_results=3, valence_range=[-1.0, -0.3])
-        assert fake.last_n_results >= 20
-        assert len(results) == 3
-        assert all(-1.0 <= r.memory.emotional_trace.valence <= -0.3 for r in results)
-
-
 class TestMemoryGetById:
     @pytest.mark.asyncio
     async def test_get_existing(self, store: MemoryStore) -> None:

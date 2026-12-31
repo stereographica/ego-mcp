@@ -80,7 +80,7 @@ class TestWorkspaceMemorySync:
             encoding="utf-8",
         )
 
-        changed = sync.remove_memory("mem_drop")
+        changed = sync.remove_memory("mem_drop", "irrelevant")
 
         assert changed is True
         content = daily.read_text(encoding="utf-8")
@@ -94,7 +94,7 @@ class TestWorkspaceMemorySync:
         original = "# Memory Log 2026-02-20\n\n- keep [id:mem_keep]\n"
         daily.write_text(original, encoding="utf-8")
 
-        changed = sync.remove_memory("mem_absent")
+        changed = sync.remove_memory("mem_absent", "irrelevant")
 
         assert changed is False
         assert daily.read_text(encoding="utf-8") == original
@@ -102,7 +102,7 @@ class TestWorkspaceMemorySync:
     def test_remove_memory_returns_false_when_files_missing(self, tmp_path: Path) -> None:
         sync = WorkspaceMemorySync(tmp_path)
 
-        changed = sync.remove_memory("mem_missing")
+        changed = sync.remove_memory("mem_missing", "irrelevant")
 
         assert changed is False
 
@@ -115,7 +115,7 @@ class TestWorkspaceMemorySync:
         first.write_text("- first [id:mem_shared]\n", encoding="utf-8")
         second.write_text("- second [id:mem_shared]\n", encoding="utf-8")
 
-        changed = sync.remove_memory("mem_shared")
+        changed = sync.remove_memory("mem_shared", "irrelevant")
 
         assert changed is True
         assert "[id:mem_shared]" not in first.read_text(encoding="utf-8")

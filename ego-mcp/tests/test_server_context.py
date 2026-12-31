@@ -403,3 +403,23 @@ def test_derived_reader_is_built_fresh_for_the_configured_data_dir(
 
     assert first is not second
     assert first.surfaced_path == tmp_path / "derived" / "surfaced.json"
+
+
+@pytest.mark.parametrize(
+    ("content", "topics"),
+    [
+        ("the latest contest", []),
+        ("they explained the airplane", []),
+        ("we tested the MCPサーバー", ["technical"]),
+        ("レコードを聴いてコンテストに出た", []),
+        ("コードのバグを直した", ["technical"]),
+        ("来週の予定を立てた", ["planning"]),
+        ("助けてくれて感謝している", ["relationship"]),
+        ("ピアノを学び始めた", ["learning"]),
+    ],
+)
+def test_topics_are_whole_words_in_both_languages(
+    content: str, topics: list[str]
+) -> None:
+    preferred, _sensitive = _infer_topics_from_memories([_make_memory(content=content)])
+    assert preferred == topics

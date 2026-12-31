@@ -29,6 +29,7 @@ from ego_mcp._server_tools import BACKEND_TOOLS, SURFACE_TOOLS
 
 _ERROR_MARKER = "[parameter_format_error]"
 _MISSING_PARAMETER_MARKER = "[missing_required_parameter]"
+_INVALID_PARAMETER_MARKER = "[invalid_parameter]"
 
 
 class ToolParameterFormatError(Exception):
@@ -67,6 +68,29 @@ def format_missing_parameter_message(
             *guidance,
             "",
             f"Please retry this tool call with `{parameter}` set.",
+        ]
+    )
+
+
+class InvalidParameterError(Exception):
+    """Raised when a parameter has a value the tool cannot store faithfully.
+
+    Propagates like :class:`MissingRequiredParameterError`.
+    """
+
+
+def format_invalid_parameter_message(
+    tool_name: str, parameter: str, value: object, allowed: str
+) -> str:
+    """Build the LLM-facing message for a value outside what is allowed."""
+    return "\n".join(
+        [
+            f"{_INVALID_PARAMETER_MARKER} Tool `{tool_name}` cannot use "
+            f"`{parameter}`: {value!r}. Nothing was saved.",
+            "",
+            allowed,
+            "",
+            f"Please retry this tool call with a valid `{parameter}`.",
         ]
     )
 

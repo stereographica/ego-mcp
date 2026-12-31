@@ -9,15 +9,17 @@ from typing import TYPE_CHECKING, Sequence
 
 from ego_mcp import timezone_utils
 from ego_mcp._log_privacy import mark_memory_text
+from ego_mcp._memory_links import bump_pair, link_pair
 from ego_mcp._memory_serialization import links_to_json
 from ego_mcp.preciousness import is_protected
+from ego_mcp.types import LinkType, Memory
 
 if TYPE_CHECKING:
     from ego_mcp.memory import MemoryStore
-    from ego_mcp.types import Memory
 
 logger = logging.getLogger(__name__)
 _MAX_CLUSTER_NODES = 64
+_MERGE_NEIGHBORS = 2
 _MAX_CLUSTER_ITERATIONS = 10_000
 
 
@@ -81,10 +83,13 @@ def _detect_link_clusters(
     max_iterations: int = _MAX_CLUSTER_ITERATIONS,
 ) -> list[list[str]]:
     """Detect maximal fully connected memory clusters."""
-    adjacency: dict[str, set[str]] = {
-        memory.id: {link.target_id for link in memory.linked_ids}
-        for memory in memories
-    }
+    adjacency: dict[str, set[str]] = {memory.id: set() for memory in memories}
+    for memory in memories:
+        for link in memory.linked_ids:
+            # Links are meant to be mutual; count a one-sided one as such.
+            if link.target_id in adjacency and link.target_id != memory.id:
+                adjacency[memory.id].add(link.target_id)
+                adjacency[link.target_id].add(memory.id)
     candidate_ids = [
         memory_id
         for memory_id, neighbors in adjacency.items()
@@ -121,8 +126,11 @@ def _detect_link_clusters(
                 maximal.add(frozenset(r))
             return
 
-        for vertex in list(p):
-            neighbors = adjacency.get(vertex, set())
+        # Pivoting skips branches that can only repeat a clique already found;
+        # without it a single group of n linked memories costs 2^n steps.
+        pivot = max(p | x, key=lambda node: len(adjacency[node] & p))
+        for vertex in list(p - adjacency[pivot]):
+            neighbors = adjacency[vertex]
             bron_kerbosch(r | {vertex}, p & neighbors, x & neighbors)
             p.remove(vertex)
             x.add(vertex)
@@ -255,6 +263,14 @@ class ConsolidationEngine:
         theme_links = 0
         cross_category_links = 0
         refreshed_ids: set[str] = set()
+        # Links are changed on these objects and written once at the end.
+        changed: dict[str, Memory] = {}
+
+        def link(left: Memory, right: Memory, link_type: LinkType) -> bool:
+            if not link_pair(left, right, link_type):
+                return False
+            changed.update({left.id: left, right.id: right})
+            return True
 
         if len(recent) >= 2:
             for idx in range(len(recent) - 1):
@@ -264,11 +280,10 @@ class ConsolidationEngine:
                 left = recent[idx]
                 right = recent[idx + 1]
 
-                created = await store.link_memories(left.id, right.id, "related")
-                if created:
+                if link(left, right, LinkType.RELATED):
                     link_updates += 1
-                updated = await store.bump_link_confidence(left.id, right.id, delta=0.1)
-                if updated:
+                if bump_pair(left, right, delta=0.1):
+                    changed.update({left.id: left, right.id: right})
                     coactivation_updates += 1
 
                 refreshed_ids.add(left.id)
@@ -280,56 +295,43 @@ class ConsolidationEngine:
                 left.emotional_trace.primary == right.emotional_trace.primary
                 and abs(left.emotional_trace.intensity - right.emotional_trace.intensity) < 0.2
             ):
-                if await store.link_memories(left.id, right.id, "similar"):
+                if link(left, right, LinkType.SIMILAR):
                     emotion_links += 1
                     link_updates += 1
 
             if len(set(left.tags) & set(right.tags)) >= 2:
-                if await store.link_memories(left.id, right.id, "related"):
+                if link(left, right, LinkType.RELATED):
                     theme_links += 1
                     link_updates += 1
 
-        semantic_distances: dict[str, dict[str, float]] = {}
+        neighbors = store.neighbor_distances(
+            [memory.id for memory in recent], k=max(_MERGE_NEIGHBORS, len(recent))
+        )
         for left, right in self._iter_pairs(recent):
             if left.category == right.category:
                 continue
-            cached = semantic_distances.get(left.id)
-            if cached is None:
-                cached = {}
-                search_results = await store.search(left.content, n_results=len(recent))
-                for result in search_results:
-                    cached[result.memory.id] = result.distance
-                semantic_distances[left.id] = cached
-            distance = cached.get(right.id)
+            distance = neighbors.get(left.id, {}).get(right.id)
             if distance is not None and distance < 0.25:
-                if await store.link_memories(left.id, right.id, "related"):
+                if link(left, right, LinkType.RELATED):
                     cross_category_links += 1
                     link_updates += 1
 
+        memory_by_id = {memory.id: memory for memory in all_memories}
         merge_candidates: list[MergeCandidate] = []
         seen_pairs: set[tuple[str, str]] = set()
         for memory in recent:
             if len(merge_candidates) >= max_merge_candidates:
                 break
 
-            try:
-                similar = await store.search(memory.content, n_results=3)
-            except (ValueError, KeyError) as exc:
-                logger.warning("Merge candidate search failed for %s: %s", memory.id, exc)
-                continue
-
-            for result in similar:
-                if result.memory.id == memory.id:
+            nearest = list(neighbors.get(memory.id, {}).items())[:_MERGE_NEIGHBORS]
+            for other_id, distance in nearest:
+                other = memory_by_id.get(other_id)
+                if other is None or distance >= merge_threshold:
                     continue
-                if result.distance >= merge_threshold:
-                    continue
-                if is_protected(memory, now) or is_protected(result.memory, now):
+                if is_protected(memory, now) or is_protected(other, now):
                     continue
 
-                if memory.id <= result.memory.id:
-                    pair_key = (memory.id, result.memory.id)
-                else:
-                    pair_key = (result.memory.id, memory.id)
+                pair_key = (min(memory.id, other_id), max(memory.id, other_id))
                 if pair_key in seen_pairs:
                     continue
 
@@ -337,12 +339,10 @@ class ConsolidationEngine:
                 merge_candidates.append(
                     MergeCandidate(
                         memory_a_id=memory.id,
-                        memory_b_id=result.memory.id,
-                        distance=result.distance,
+                        memory_b_id=other_id,
+                        distance=distance,
                         snippet_a=mark_memory_text(memory, memory.content[:100]),
-                        snippet_b=mark_memory_text(
-                            result.memory, result.memory.content[:100]
-                        ),
+                        snippet_b=mark_memory_text(other, other.content[:100]),
                     )
                 )
                 if len(merge_candidates) >= max_merge_candidates:
@@ -352,11 +352,11 @@ class ConsolidationEngine:
         if len(recent) == 1:
             refreshed_memories = 1
 
-        updated_recent = await store.list_recent(n=max(store.collection_count(), len(recent)))
+        store.save_links(list(changed.values()))
         detected_clusters = tuple(
             tuple(cluster)
             for cluster in _detect_link_clusters(
-                updated_recent,
+                all_memories,
                 existing_clusters=existing_clusters,
             )
         )

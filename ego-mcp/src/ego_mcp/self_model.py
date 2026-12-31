@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import math
 import uuid
 from dataclasses import asdict
 from datetime import datetime
@@ -122,7 +121,7 @@ def _calculate_salience(importance: int, age_days: float) -> float:
     half_life = clamped_importance * 14
     if half_life <= 0:
         return 0.0
-    salience = (clamped_importance / 5.0) * math.exp(-age_days / half_life)
+    salience = (clamped_importance / 5.0) * float(0.5 ** (age_days / half_life))
     return max(0.0, min(1.0, salience))
 
 

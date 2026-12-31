@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -11,6 +11,7 @@ import pytest
 from ego_mcp.absence import (
     ABSENCE_FALLBACK_DAYS,
     absence_band,
+    approx_ago_words,
     approx_duration_words,
     interaction_interval_ema,
 )
@@ -106,3 +107,23 @@ def test_interval_ema_skips_unreadable_timestamps_and_sorts() -> None:
     ]
 
     assert interaction_interval_ema(log) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(("days", "band"), [(1.5, "usual"), (3.0, "quiet"), (5.0, "long")])
+def test_several_memories_of_one_talk_do_not_shorten_the_rhythm(
+    days: float, band: str
+) -> None:
+    last = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
+    raw = {
+        "last_interaction": last.isoformat(),
+        "interaction_log": [
+            {"timestamp": (last - timedelta(minutes=minutes)).isoformat()}
+            for minutes in (0, 5, 10, 15)
+        ],
+    }
+    assert absence_band(raw, last + timedelta(days=days))[0] == band
+
+
+def test_approx_ago_words_reads_as_a_phrase() -> None:
+    assert approx_ago_words(0.5) == "earlier today"
+    assert approx_ago_words(7.5) == "about a week ago"

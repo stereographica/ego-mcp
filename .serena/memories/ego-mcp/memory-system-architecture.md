@@ -260,7 +260,7 @@ If any filter applied (emotion, category, date, valence, arousal):
 ### In memory.py
 - `link_threshold = 0.3` (distance; auto-link default)
 - `max_links = 5` (per save_with_auto_link)
-- `EMOTION_BOOST_MAP`: 12 emotions with boost values [0.0, 0.4]
+- `EMOTION_BOOST_MAP`: every `Emotion` with boost values [0.0, 0.4]
 - Scoring weights: semantic=1.0, decay=0.3, emotion=0.2, importance=0.2
 - Time decay half-life: 30 days
 
@@ -268,10 +268,6 @@ If any filter applied (emotion, category, date, valence, arousal):
 - `beta = 4.0` (temperature in softmax)
 - `n_iters = 3` (Hopfield update iterations)
 - Convergence threshold: 1e-5 (delta norm)
-
-### In local_chromadb.py (fallback implementation)
-- Cosine distance metric (1.0 - cosine_similarity)
-- In-memory-only, no persistence if using fallback
 
 ## 11. Key Files & Locations
 
@@ -283,7 +279,6 @@ If any filter applied (emotion, category, date, valence, arousal):
 - **Association**: `/ego-mcp/src/ego_mcp/association.py` (AssociationEngine)
 - **Episodes**: `/ego-mcp/src/ego_mcp/episode.py` (Episode, EpisodeStore)
 - **ChromaDB Compat**: `/ego-mcp/src/ego_mcp/chromadb_compat.py` (loader)
-- **Fallback**: `/ego-mcp/src/ego_mcp/local_chromadb.py` (in-memory fallback)
 - **Server Tools**: `/ego-mcp/src/ego_mcp/server.py` (handlers: _handle_remember, _handle_recall, etc.)
 - **Config**: `/ego-mcp/src/ego_mcp/config.py` (EgoConfig, env vars)
 - **Data Storage**: `~/.ego-mcp/data/chroma/` (ChromaDB persistent path)

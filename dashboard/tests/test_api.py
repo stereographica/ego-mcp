@@ -10,7 +10,12 @@ import networkx as nx
 import pytest
 from fastapi.testclient import TestClient
 
-from ego_dashboard.api import _compute_graph_metrics, _load_memory_network, create_app
+from ego_dashboard.api import (
+    _coerce_tags,
+    _compute_graph_metrics,
+    _load_memory_network,
+    create_app,
+)
 from ego_dashboard.models import DashboardEvent
 from ego_dashboard.settings import DashboardSettings
 from ego_dashboard.store import TelemetryStore
@@ -1753,3 +1758,9 @@ def test_is_valid_meta_field_rejects_invalid_entries() -> None:
     assert _is_valid_meta_field({"type": "file_path"}) is False
     assert _is_valid_meta_field({"type": "notion_ids", "notion_ids": "not_array"}) is False
     assert _is_valid_meta_field({"type": "notion_ids", "notion_ids": [123]}) is False
+
+
+def test_coerce_tags_reads_both_stored_formats() -> None:
+    assert _coerce_tags("a, b,a") == ["a", "b"]
+    assert _coerce_tags('["Kyoto, Japan", "trip"]') == ["Kyoto, Japan", "trip"]
+    assert _coerce_tags("[draft],b") == ["[draft]", "b"]

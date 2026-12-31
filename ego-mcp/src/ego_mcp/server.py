@@ -10,6 +10,7 @@ from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
 import ego_mcp._server_handlers as _handlers
+from ego_mcp import __version__
 from ego_mcp._log_privacy import (
     REDACTED_PRIVATE_MEMORY,
     begin_private_tracking,
@@ -43,7 +44,7 @@ from ego_mcp.workspace_sync import WorkspaceMemorySync
 
 logger = logging.getLogger(__name__)
 
-server = Server("ego-mcp")
+server = Server("ego-mcp", version=__version__)
 
 # --- Global state (initialized in main()) ---
 _config: EgoConfig | None = None
@@ -345,11 +346,15 @@ async def _completion_log_context(
     if name == "wake_up":
         try:
             relationship_store = _relationship_store(config)
-            relationship = relationship_store.get(config.companion_name)
+            person_id = (
+                relationship_store.resolve_person(config.companion_name)
+                or config.companion_name
+            )
+            relationship = relationship_store.get(person_id)
             extra["trust_level"] = float(relationship.trust_level)
             extra["total_interactions"] = relationship.total_interactions
             extra["shared_episodes_count"] = len(relationship.shared_episode_ids)
-            extra["person_id"] = config.companion_name
+            extra["person_id"] = person_id
         except Exception:
             logger.debug("Skipped relationship telemetry snapshot", exc_info=True)
     if name == "attune" and desire is not None and "desire_levels" not in tool_metadata:
@@ -545,7 +550,8 @@ def init_server(config: EgoConfig | None = None) -> None:
 
     _desire = DesireEngine.from_data_dir(config.data_dir)
     _signal_cache = SignalEmbeddingCache(
-        config.data_dir / "cache" / "signal_embeddings.json"
+        config.data_dir / "cache" / "signal_embeddings.json",
+        model=f"{config.embedding_provider}:{config.embedding_model}",
     )
 
     client = _memory.get_client()

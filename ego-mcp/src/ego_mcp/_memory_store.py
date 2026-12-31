@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from ego_mcp import _memory_queries
 from ego_mcp._lexical_index import LexicalIndex
+from ego_mcp._memory_links import bump_pair, link_pair
 from ego_mcp._memory_serialization import links_to_json, memory_to_chromadb
 from ego_mcp.chromadb_compat import load_chromadb
 from ego_mcp.config import EgoConfig
@@ -324,8 +326,9 @@ class MemoryStore:
                     ids=[memory.id],
                     metadatas=[{"linked_ids": links_to_json(memory.linked_ids)}],
                 )
-        except (ValueError, KeyError) as e:
-            logger.warning("Auto-link failed: %s", e)
+        except Exception:
+            # The memory is stored; raising here would read as "not saved".
+            logger.warning("Auto-link failed", exc_info=True)
 
         return memory, num_links, linked_results, None
 
@@ -334,38 +337,18 @@ class MemoryStore:
     ) -> bool:
         """Create a bidirectional link between two memories.
 
-        Returns True if a new link was created, False if already linked.
+        Returns True if a new link was created, False if already linked or if
+        the pair cannot be linked. An unknown ``link_type`` raises ValueError.
         """
-        collection = self._ensure_connected()
-        try:
-            lt = LinkType(link_type)
-        except ValueError:
-            lt = LinkType.RELATED
-
+        parsed_type = LinkType(link_type)
         source = await self.get_by_id(source_id)
         target = await self.get_by_id(target_id)
         if source is None or target is None:
             logger.warning("Cannot link: one or both memories not found")
             return False
-
-        if any(
-            link.target_id == target_id and link.link_type == lt
-            for link in source.linked_ids
-        ):
+        if not link_pair(source, target, parsed_type):
             return False
-
-        source.linked_ids.append(MemoryLink(target_id=target_id, link_type=lt))
-        collection.update(
-            ids=[source_id],
-            metadatas=[{"linked_ids": links_to_json(source.linked_ids)}],
-        )
-
-        target.linked_ids.append(MemoryLink(target_id=source_id, link_type=lt))
-        collection.update(
-            ids=[target_id],
-            metadatas=[{"linked_ids": links_to_json(target.linked_ids)}],
-        )
-
+        self.save_links([source, target])
         return True
 
     async def bump_link_confidence(
@@ -378,43 +361,31 @@ class MemoryStore:
 
         If the link does not exist, create a related link with baseline confidence.
         """
-        collection = self._ensure_connected()
         source = await self.get_by_id(source_id)
         target = await self.get_by_id(target_id)
         if source is None or target is None:
             return False
+        if not bump_pair(source, target, delta):
+            return False
+        self.save_links([source, target])
+        return True
 
-        clamped_delta = max(0.0, min(1.0, delta))
+    def save_links(self, memories: Sequence[Memory]) -> None:
+        """Persist the links of ``memories`` in a single write."""
+        if not memories:
+            return
+        self._ensure_connected().update(
+            ids=[memory.id for memory in memories],
+            metadatas=[
+                {"linked_ids": links_to_json(memory.linked_ids)} for memory in memories
+            ],
+        )
 
-        def _bump(memory: Memory, other_id: str) -> bool:
-            for link in memory.linked_ids:
-                if link.target_id == other_id:
-                    before = link.confidence
-                    link.confidence = min(1.0, max(0.0, before + clamped_delta))
-                    return link.confidence != before
-            memory.linked_ids.append(
-                MemoryLink(
-                    target_id=other_id,
-                    link_type=LinkType.RELATED,
-                    confidence=min(1.0, 0.5 + clamped_delta),
-                )
-            )
-            return True
-
-        changed_source = _bump(source, target_id)
-        changed_target = _bump(target, source_id)
-
-        if changed_source:
-            collection.update(
-                ids=[source_id],
-                metadatas=[{"linked_ids": links_to_json(source.linked_ids)}],
-            )
-        if changed_target:
-            collection.update(
-                ids=[target_id],
-                metadatas=[{"linked_ids": links_to_json(target.linked_ids)}],
-            )
-        return changed_source or changed_target
+    def neighbor_distances(
+        self, memory_ids: list[str], k: int
+    ) -> dict[str, dict[str, float]]:
+        """Return the ``k`` nearest memories of each id, closest first."""
+        return _memory_queries.neighbor_distances(self, memory_ids, k)
 
     async def search(
         self,

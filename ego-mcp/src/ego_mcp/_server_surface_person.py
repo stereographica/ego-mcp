@@ -6,6 +6,7 @@ import logging
 from datetime import datetime
 from typing import Any
 
+from ego_mcp import timezone_utils
 from ego_mcp.relationship import RelationshipStore
 from ego_mcp.types import MemorySearchResult, RecalledPerson
 
@@ -24,14 +25,14 @@ def _collect_resonant_persons(
     as ``RecalledPerson`` instances with ``surface_type="resonant"``.
     """
     # person_id -> (count, most_recent_ts, representative_memory_id)
-    counter: dict[str, tuple[int, str, str]] = {}
+    counter: dict[str, tuple[int, float, str]] = {}
     for result in base_results:
         for pid in result.memory.involved_person_ids:
             # Canonicalize to prevent alias fragmentation
             resolved = relationship_store.resolve_person(pid)
             pid = resolved if resolved is not None else pid
             prev = counter.get(pid)
-            ts = result.memory.timestamp
+            ts = timezone_utils.sort_key(result.memory.timestamp)
             if prev is None:
                 counter[pid] = (1, ts, result.memory.id)
             else:
@@ -51,7 +52,7 @@ def _collect_resonant_persons(
     )
 
     persons: list[RecalledPerson] = []
-    for pid, (count, ts, mid) in ranked:
+    for pid, (_count, _ts, mid) in ranked:
         if len(persons) >= max_persons:
             break
         rel = relationship_store.get(pid)

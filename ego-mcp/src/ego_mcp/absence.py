@@ -10,6 +10,7 @@ from ego_mcp import timezone_utils
 ABSENCE_EMA_ALPHA = 0.3
 ABSENCE_MIN_INTERACTIONS = 3
 ABSENCE_FALLBACK_DAYS = 7.0
+ABSENCE_MIN_EMA_DAYS = 1.0
 ABSENCE_QUIET_MULT = 2.0
 ABSENCE_LONG_MULT = 4.0
 ABSENCE_SOCIAL_THIRST_BOOST = 0.08
@@ -63,7 +64,10 @@ def absence_band(rel_raw: dict[str, Any], now: datetime) -> tuple[str, float]:
 
     localized_now = timezone_utils.localize(now)
     elapsed_days = max(0.0, (localized_now - parsed_last).total_seconds() / 86400.0)
-    ema = interaction_interval_ema(rel_raw.get("interaction_log")) or ABSENCE_FALLBACK_DAYS
+    ema = interaction_interval_ema(rel_raw.get("interaction_log"))
+    # Several memories of one conversation are minutes apart. Without a floor the
+    # person would count as long absent the next day.
+    ema = ABSENCE_FALLBACK_DAYS if ema is None else max(ABSENCE_MIN_EMA_DAYS, ema)
     if elapsed_days < ABSENCE_QUIET_MULT * ema:
         return "usual", elapsed_days
     if elapsed_days < ABSENCE_LONG_MULT * ema:
@@ -99,3 +103,9 @@ def approx_duration_words(days: float) -> str:
     if days < 550:
         return "about a year"
     return "well over a year"
+
+
+def approx_ago_words(days: float) -> str:
+    """How long ago something was, as a phrase that stands on its own."""
+    words = approx_duration_words(days)
+    return words if days < 1 else f"{words} ago"

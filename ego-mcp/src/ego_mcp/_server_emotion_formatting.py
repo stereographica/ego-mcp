@@ -203,7 +203,7 @@ def _memories_within_days(
             continue
         if parsed >= window_start:
             selected.append(memory)
-    selected.sort(key=lambda m: str(getattr(m, "timestamp", "")), reverse=True)
+    selected.sort(key=lambda m: timezone_utils.sort_key(m.timestamp), reverse=True)
     return selected
 
 
@@ -280,7 +280,7 @@ def _format_week_emotion_layer(memories: list[Memory], now: datetime) -> str:
         under_name, _ = max(secondary_counts.items(), key=lambda item: item[1])
         lines.append(f"  Underneath, a thread of {under_name}.")
 
-    chronological = sorted(week, key=lambda m: str(m.timestamp))
+    chronological = sorted(week, key=lambda m: timezone_utils.sort_key(m.timestamp))
     if chronological:
         first_emotion = chronological[0].emotional_trace.primary.value
         last_emotion = chronological[-1].emotional_trace.primary.value

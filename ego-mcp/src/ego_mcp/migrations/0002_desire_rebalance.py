@@ -17,8 +17,10 @@ def up(data_dir: Path) -> None:
     if not desires_path.exists():
         return
 
-    with open(desires_path, encoding="utf-8") as f:
-        payload = json.load(f)
+    try:
+        payload = json.loads(desires_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
 
     if not isinstance(payload, dict):
         return

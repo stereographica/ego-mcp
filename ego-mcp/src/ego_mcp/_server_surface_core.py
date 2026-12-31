@@ -41,7 +41,7 @@ from ego_mcp._server_surface_person import (
     _format_active_persons,
     _get_active_person_ids,
 )
-from ego_mcp.absence import absence_band, approx_duration_words
+from ego_mcp.absence import absence_band, approx_ago_words, approx_duration_words
 from ego_mcp.anticipation import (
     format_approaching_anticipation,
     format_arrived_anticipation,
@@ -160,7 +160,7 @@ def _last_interaction_words(timestamp: str, now: datetime) -> str:
         return ""
     parsed = timezone_utils.localize(parsed)
     elapsed_days = max(0.0, (now - parsed).total_seconds() / 86400.0)
-    return f"{approx_duration_words(elapsed_days)} ago"
+    return approx_ago_words(elapsed_days)
 
 
 def _parse_reunion_noted_at(value: Any) -> datetime | None:
@@ -743,7 +743,7 @@ async def _chapter_lines(
             )
             return [
                 "Chapters (unnamed):",
-                f"  A turn around {approx_duration_words(age_days)} ago — "
+                f"  A turn around {approx_ago_words(age_days)} — "
                 f'from "{_quote_memory(before, 60)}"'
                 f' toward "{_quote_memory(after, 60)}".',
                 "  If it has a name, that's yours to give.",
@@ -754,7 +754,7 @@ async def _chapter_lines(
         update_tool_metadata(chapter_count=len(all_items))
         return [
             f"Chapters (unnamed): {count_words(len(all_items))} turns so far, "
-            f"the last one {approx_duration_words(latest_age)} ago."
+            f"the last one {approx_ago_words(latest_age)}."
         ]
     except Exception:
         _logger.debug("Skipped chapter lines", exc_info=True)
@@ -838,13 +838,15 @@ async def _handle_wake_up(
     from ego_mcp import timezone_utils
 
     now = timezone_utils.now()
-    recent_all = await memory.list_recent(n=30)
+    # The emotion layers cover a span of days, however many memories it holds.
+    history = await memory.list_recent(n=sys.maxsize)
+    recent_all = history[:30]
     parts: list[str] = []
     desire.expire_emergent_desires()
 
     # 1. Emotional texture of last session
     if recent_all:
-        emotion_layer = _format_recent_emotion_layer(recent_all, now)
+        emotion_layer = _format_recent_emotion_layer(history, now)
         parts.append(emotion_layer)
 
     # 2. Embers
@@ -984,7 +986,7 @@ async def _handle_wake_up(
             gap_words = approx_duration_words(_reunion_gap_days(note))
             parts.append(
                 f"Reunited with {name} recently — "
-                f"the first shared moment in about {gap_words}."
+                f"the first shared moment in {gap_words}."
             )
             shared_question_line = format_shared_question_line(self_store, person_id)
             if shared_question_line:
@@ -1037,12 +1039,14 @@ async def _handle_introspect(
     focus = (args or {}).get("focus", "default")
     if focus == "network":
         return await _handle_introspect_network(config, memory)
-    recent_all = await memory.list_recent(n=30)
+    # The emotion layers cover a span of days, however many memories it holds.
+    history = await memory.list_recent(n=sys.maxsize)
+    recent_all = history[:30]
     now = timezone_utils.now()
 
     # §10.1 emotional layers — week + month only (3-day is in attune)
-    week_layer = _format_week_emotion_layer(recent_all, now)
-    month_layer = _format_month_emotion_layer(recent_all, now)
+    week_layer = _format_week_emotion_layer(history, now)
+    month_layer = _format_month_emotion_layer(history, now)
     emotion_section = f"{week_layer}\n{month_layer}"
 
     self_store = SelfModelStore(config.data_dir / "self_model.json")
@@ -1065,6 +1069,7 @@ async def _handle_introspect(
         introspect_levels,
         ema_levels=desire.ema_levels,
         catalog=getattr(desire, "catalog", None),
+        emergent_directions=desire.emergent_directions(),
     )
     coherence_level = float(introspect_levels.get("cognitive_coherence", 0.0))
 
@@ -1339,7 +1344,7 @@ async def _handle_consider_them(
         name = rel.name if rel and rel.name else person
         elapsed_words = approx_duration_words(elapsed_days)
         absence_frame = (
-            f"It's been about {elapsed_words} since you last shared something with {name}.\n"
+            f"It's been {elapsed_words} since you last shared something with {name}.\n"
             "They may have changed in that time. What would you want to ask first?"
         )
     recent_moods = rel.recent_mood_trajectory[-3:]

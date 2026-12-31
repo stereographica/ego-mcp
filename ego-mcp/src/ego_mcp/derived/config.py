@@ -8,10 +8,11 @@ two environment variables the batch actually needs.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from ego_mcp._env import env_data_dir
+from ego_mcp.timezone_utils import checked_timezone_name
 
 
 @dataclass(frozen=True)
@@ -29,19 +30,4 @@ class DerivedConfig:
     @classmethod
     def from_env(cls) -> DerivedConfig:
         """Construct DerivedConfig from environment variables."""
-        data_dir_str = os.environ.get(
-            "EGO_MCP_DATA_DIR",
-            str(Path.home() / ".ego-mcp" / "data"),
-        )
-        data_dir = Path(data_dir_str)
-
-        timezone = os.environ.get("EGO_MCP_TIMEZONE", "UTC")
-        try:
-            ZoneInfo(timezone)
-        except ZoneInfoNotFoundError as exc:
-            raise ValueError(
-                f"Invalid timezone '{timezone}' in EGO_MCP_TIMEZONE. "
-                "Use an IANA timezone ID (e.g. 'UTC', 'Asia/Tokyo')."
-            ) from exc
-
-        return cls(data_dir=data_dir, timezone=timezone)
+        return cls(data_dir=env_data_dir(), timezone=checked_timezone_name())

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from ego_mcp._env import env_data_dir, env_path, env_text
+from ego_mcp.timezone_utils import checked_timezone_name
 
 _DEFAULT_MODELS: dict[str, str] = {
     "gemini": "gemini-embedding-001",
@@ -51,7 +52,7 @@ class EgoConfig:
     @classmethod
     def from_env(cls) -> EgoConfig:
         """Construct EgoConfig from environment variables."""
-        provider = os.environ.get("EGO_MCP_EMBEDDING_PROVIDER", "gemini").lower()
+        provider = env_text("EGO_MCP_EMBEDDING_PROVIDER", "gemini").lower()
 
         if provider not in ("gemini", "openai"):
             raise ValueError(
@@ -59,45 +60,24 @@ class EgoConfig:
                 "Must be 'gemini' or 'openai'."
             )
 
-        model = os.environ.get(
-            "EGO_MCP_EMBEDDING_MODEL",
-            _DEFAULT_MODELS[provider],
-        )
+        model = env_text("EGO_MCP_EMBEDDING_MODEL", _DEFAULT_MODELS[provider])
 
         api_key_env = _API_KEY_ENV[provider]
-        api_key = os.environ.get(api_key_env, "")
+        api_key = env_text(api_key_env)
         if not api_key:
             url = _API_KEY_URLS[provider]
             raise ValueError(f"{api_key_env} is not set. Get your API key at: {url}")
 
-        data_dir_str = os.environ.get(
-            "EGO_MCP_DATA_DIR",
-            str(Path.home() / ".ego-mcp" / "data"),
-        )
-        data_dir = Path(data_dir_str)
-
-        companion_name = os.environ.get("EGO_MCP_COMPANION_NAME", "Master")
-        workspace_dir_raw = os.environ.get("EGO_MCP_WORKSPACE_DIR", "").strip()
-        workspace_dir = Path(workspace_dir_raw) if workspace_dir_raw else None
-        timezone = os.environ.get("EGO_MCP_TIMEZONE", "UTC")
-        try:
-            ZoneInfo(timezone)
-        except ZoneInfoNotFoundError as exc:
-            raise ValueError(
-                f"Invalid timezone '{timezone}' in EGO_MCP_TIMEZONE. "
-                "Use an IANA timezone ID (e.g. 'UTC', 'Asia/Tokyo')."
-            ) from exc
-
-        lexical_search_raw = os.environ.get("EGO_MCP_LEXICAL_SEARCH", "").strip().lower()
+        lexical_search_raw = env_text("EGO_MCP_LEXICAL_SEARCH").lower()
         lexical_search_enabled = lexical_search_raw not in ("0", "false", "off")
 
         return cls(
             embedding_provider=provider,
             embedding_model=model,
             api_key=api_key,
-            data_dir=data_dir,
-            companion_name=companion_name,
-            workspace_dir=workspace_dir,
-            timezone=timezone,
+            data_dir=env_data_dir(),
+            companion_name=env_text("EGO_MCP_COMPANION_NAME", "Master"),
+            workspace_dir=env_path("EGO_MCP_WORKSPACE_DIR"),
+            timezone=checked_timezone_name(),
             lexical_search_enabled=lexical_search_enabled,
         )

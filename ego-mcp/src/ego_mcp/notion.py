@@ -6,7 +6,7 @@ import math
 import re
 import uuid
 from collections import Counter, deque
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +21,8 @@ _PLACEHOLDER_NOTION_LABEL = re.compile(r"^untitled\s*\([^)]+\)$", re.IGNORECASE)
 _TITLE_SEPARATOR = re.compile(r"[.!?。！？\n]+")
 _WHITESPACE = re.compile(r"\s+")
 _MAX_CONTENT_LABEL_LENGTH = 48
+# Same share at which two notions count as duplicates.
+_SAME_GROUND_RATIO = 0.6
 
 
 def _now_iso() -> str:
@@ -132,6 +134,7 @@ class NotionStore:
 
     def __init__(self, path: Path) -> None:
         self._path = path
+        self._deleted_path = path.with_name(f"{path.stem}_deleted.json")
         self._data: dict[str, dict[str, Any]] = {}
         self._load()
 
@@ -199,7 +202,9 @@ class NotionStore:
         for payload in self._data.values():
             if isinstance(payload, dict):
                 notions.append(self._from_payload(payload))
-        notions.sort(key=lambda notion: notion.created, reverse=True)
+        notions.sort(
+            key=lambda notion: timezone_utils.sort_key(notion.created), reverse=True
+        )
         return notions
 
     def update(self, notion_id: str, **kwargs: Any) -> Notion | None:
@@ -219,12 +224,53 @@ class NotionStore:
         self._save()
         return notion
 
-    def delete(self, notion_id: str) -> bool:
+    def delete(self, notion_id: str, *, remember: bool = True) -> bool:
+        """Delete a notion.
+
+        ``remember`` keeps consolidate from building it again out of the same
+        memories; a notion that lives on inside another one does not need that.
+        """
         if notion_id not in self._data:
             return False
-        del self._data[notion_id]
+        payload = self._data.pop(notion_id)
+        sources = payload.get("source_memory_ids") if isinstance(payload, dict) else None
+        if remember and sources:
+            self._remember_deleted(list(sources))
         self._save()
         return True
+
+    def _deleted_clusters(self) -> list[list[str]]:
+        clusters = (load_json_object(self._deleted_path) or {}).get("clusters", [])
+        if not isinstance(clusters, list):
+            return []
+        return [cluster for cluster in clusters if isinstance(cluster, list)]
+
+    def _remember_deleted(self, memory_ids: list[str]) -> None:
+        clusters = [*self._deleted_clusters(), sorted(set(memory_ids))]
+        atomic_write_json(self._deleted_path, {"clusters": clusters})
+
+    def was_deleted(self, memory_ids: Iterable[str]) -> bool:
+        """Whether a notion resting on mostly the same memories was deleted.
+
+        Clusters shrink and grow by a memory or two between runs, so an exact
+        comparison would bring the notion back under a new id.
+        """
+        cluster = set(memory_ids)
+        return any(
+            len(cluster.intersection(deleted)) >= _SAME_GROUND_RATIO * len(cluster)
+            for deleted in self._deleted_clusters()
+        )
+
+    def remove_source(self, memory_id: str) -> None:
+        """Drop a deleted memory from the sources of every notion."""
+        for notion in self.list_all():
+            if memory_id in notion.source_memory_ids:
+                self.update(
+                    notion.id,
+                    source_memory_ids=[
+                        source for source in notion.source_memory_ids if source != memory_id
+                    ],
+                )
 
     def search_by_tags(self, tags: list[str], min_match: int = 1) -> list[Notion]:
         wanted = {tag.strip() for tag in tags if isinstance(tag, str) and tag.strip()}
@@ -519,7 +565,7 @@ def merge_notions(
     keep = store.get_by_id(keep_id)
     absorb = store.get_by_id(absorb_id)
     if keep is None or absorb is None or keep.id == absorb.id:
-        return keep
+        return None
 
     merged_person_id = person_id
     if merged_person_id is None:
@@ -551,7 +597,7 @@ def merge_notions(
     )
     if merged is None:
         return None
-    if not store.delete(absorb.id):
+    if not store.delete(absorb.id, remember=False):
         return merged
 
     for notion in store.list_all():

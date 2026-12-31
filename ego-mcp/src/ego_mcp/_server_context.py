@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from collections import Counter
 from datetime import datetime, timedelta
 from typing import Any
 
 from ego_mcp import timezone_utils
-from ego_mcp.absence import approx_duration_words
+from ego_mcp.absence import approx_ago_words
 from ego_mcp.config import EgoConfig
 from ego_mcp.derived.contract import DerivedReader
 from ego_mcp.memory import MemoryStore
@@ -150,7 +151,7 @@ def _last_interaction_words(timestamp: str, now: datetime) -> str:
         0.0,
         (now - parsed).total_seconds() / 86400.0,
     )
-    return f"{approx_duration_words(elapsed_days)} ago"
+    return approx_ago_words(elapsed_days)
 
 
 async def _summarize_conversation_tendency(
@@ -187,14 +188,38 @@ async def _summarize_conversation_tendency(
     return frequency, dominant_tone, preferred_topics, sensitive_topics
 
 
+def _topic_pattern(english: str, japanese: str) -> re.Pattern[str]:
+    # English matches whole words only: "test" must not be found in "latest".
+    # ASCII boundaries, because "MCPの" has no \b between "P" and "の".
+    return re.compile(rf"(?<![a-z])(?:{english})(?![a-z])|{japanese}")
+
+
+_TOPIC_PATTERNS = {
+    "technical": _topic_pattern(
+        r"cod(?:e|es|ed|ing)|config(?:s|ure|ured|uration)?|test(?:s|ed|ing)?"
+        r"|(?:de)?bug(?:s|gy|ged|ging)?|mcp|deploy(?:s|ed|ing|ment|ments)?|python",
+        r"(?<![レア])コード|(?<![コプ][ンロ])テスト|バグ|設定|デプロイ|実装",
+    ),
+    "planning": _topic_pattern(
+        r"plan(?:s|ned|ning)?|schedul(?:e|es|ed|ing)|deadlines?"
+        r"|priorit(?:y|ies|ize|ized)|roadmaps?",
+        r"計画|予定|スケジュール|締め?切|期限|優先|ロードマップ",
+    ),
+    "relationship": _topic_pattern(
+        r"feel(?:s|ing|ings)?|felt|thank(?:s|ful)?|support(?:s|ed|ing|ive)?"
+        r"|help(?:s|ed|ing|ful)?|trust(?:s|ed|ing)?",
+        r"気持ち|感謝|ありがと|支え|助け|信頼",
+    ),
+    "learning": _topic_pattern(
+        r"learn(?:s|ed|t|ing)?|research(?:ed|ing)?|explor(?:e|es|ed|ing|ation)"
+        r"|curious|curiosity|stud(?:y|ies|ied|ying)",
+        r"学[びぶんぼ習]|勉強|研究|調査|調べ|探求|探究|好奇心",
+    ),
+}
+
+
 def _infer_topics_from_memories(memories: list[Memory]) -> tuple[list[str], list[str]]:
     """Infer coarse preferred/sensitive topics from conversation memories."""
-    topic_keywords: dict[str, tuple[str, ...]] = {
-        "technical": ("code", "config", "test", "bug", "mcp", "deploy", "python"),
-        "planning": ("plan", "schedule", "deadline", "priority", "roadmap"),
-        "relationship": ("feel", "thanks", "support", "help", "trust"),
-        "learning": ("learn", "research", "explore", "curious", "study"),
-    }
     counts: Counter[str] = Counter()
     sensitive_counts: Counter[str] = Counter()
 
@@ -203,8 +228,8 @@ def _infer_topics_from_memories(memories: list[Memory]) -> tuple[list[str], list
         is_sensitive_mood = (
             m.emotional_trace.primary.value == "sad" or m.emotional_trace.valence < -0.3
         )
-        for topic, keywords in topic_keywords.items():
-            if any(keyword in content for keyword in keywords):
+        for topic, pattern in _TOPIC_PATTERNS.items():
+            if pattern.search(content):
                 counts[topic] += 1
                 if is_sensitive_mood:
                     sensitive_counts[topic] += 1
@@ -221,7 +246,7 @@ async def _relationship_snapshot(
 ) -> str:
     """Build a compact relationship summary line for surface tools."""
     store = _relationship_store(config)
-    rel = store.get(person)
+    rel = store.get(store.resolve_person(person) or person)
     now = timezone_utils.now()
     frequency, dominant_tone, _, _ = await _summarize_conversation_tendency(
         memory, person

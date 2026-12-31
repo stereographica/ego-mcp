@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -584,8 +585,11 @@ class TestImplicitSatisfactionFromServer:
                 ]
 
         class FakeRelationshipStore:
+            def resolve_person(self, query: str) -> str | None:
+                return "master-id" if query == "Master" else None
+
             def get(self, person_id: str) -> Any:
-                assert person_id == "Master"
+                assert person_id == "master-id"
                 return SimpleNamespace(
                     trust_level=0.82,
                     total_interactions=15,
@@ -606,7 +610,7 @@ class TestImplicitSatisfactionFromServer:
         assert extra["trust_level"] == 0.82
         assert extra["total_interactions"] == 15
         assert extra["shared_episodes_count"] == 3
-        assert extra["person_id"] == "Master"
+        assert extra["person_id"] == "master-id"
 
     @pytest.mark.asyncio
     async def test_completion_log_context_skips_relationship_for_other_tools(
@@ -1046,7 +1050,7 @@ class TestWakeUpServerHandler:
         assert "[high]" not in text
         assert "relationship snapshot" in text
         # First call should be n=30 for emotional texture
-        assert call_log[0]["n"] == 30
+        assert call_log[0]["n"] == sys.maxsize
         # No second list_recent call for introspection (workspace provided it)
         assert all(c.get("category_filter") != "introspection" for c in call_log)
 
@@ -1071,7 +1075,7 @@ class TestWakeUpServerHandler:
             async def list_recent(
                 self, n: int = 10, category_filter: str | None = None
             ) -> list[Memory]:
-                if n == 30 and category_filter is None:
+                if n == sys.maxsize and category_filter is None:
                     return []  # emotional texture query
                 if n == 1 and category_filter == "introspection":
                     return [introspection]
@@ -1168,10 +1172,13 @@ class TestWakeUpServerHandler:
     ) -> None:
         class FakeMemoryStore:
             async def list_recent(self, n: int = 10) -> list[Memory]:
-                assert n == 30
+                assert n == sys.maxsize
                 return []
 
         class FakeDesire:
+            def emergent_directions(self) -> dict[str, str]:
+                return {}
+
             @property
             def ema_levels(self) -> dict[str, float]:
                 return {"social_thirst": 0.5}
@@ -1262,10 +1269,13 @@ class TestWakeUpServerHandler:
     ) -> None:
         class FakeMemoryStore:
             async def list_recent(self, n: int = 10) -> list[Memory]:
-                assert n == 30
+                assert n == sys.maxsize
                 return []
 
         class FakeDesire:
+            def emergent_directions(self) -> dict[str, str]:
+                return {}
+
             @property
             def ema_levels(self) -> dict[str, float]:
                 return {"social_thirst": 0.5}
@@ -1348,7 +1358,7 @@ class TestForgetToolServerHandlers:
             def __init__(self) -> None:
                 self.calls: list[str] = []
 
-            def remove_memory(self, memory_id: str) -> bool:
+            def remove_memory(self, memory_id: str, content: str) -> bool:
                 self.calls.append(memory_id)
                 return True
 
@@ -2351,6 +2361,9 @@ class TestIntrospectNetwork:
                 return []
 
         class FakeDesire:
+            def emergent_directions(self) -> dict[str, str]:
+                return {}
+
             @property
             def ema_levels(self) -> dict[str, float]:
                 return {}

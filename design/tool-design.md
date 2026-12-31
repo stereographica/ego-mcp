@@ -391,7 +391,7 @@ secondary の重み `0.4` は「意識には上りにくいが確実に存在す
 ```python
 def _calculate_salience(importance: int, age_days: float) -> float:
     half_life = importance * 14  # 重要度に比例した半減期（日）
-    salience = (importance / 5.0) * math.exp(-age_days / half_life)
+    salience = (importance / 5.0) * 0.5 ** (age_days / half_life)
     return salience
 ```
 

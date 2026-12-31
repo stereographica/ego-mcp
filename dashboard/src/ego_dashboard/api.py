@@ -143,6 +143,13 @@ def _memory_content_preview(
 
 
 def _coerce_tags(value: object) -> list[str]:
+    # ego-mcp stores tags comma-separated, or as a JSON array when a tag itself
+    # contains a comma.
+    if isinstance(value, str) and value.startswith("["):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            pass
     if isinstance(value, str):
         candidates = value.split(",")
     elif isinstance(value, list):

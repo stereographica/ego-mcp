@@ -5,7 +5,6 @@ This module does not create new stores; it synthesizes existing data.
 
 from __future__ import annotations
 
-import math
 from collections import Counter
 from datetime import datetime
 
@@ -33,7 +32,7 @@ def _recency_weight(timestamp: str, now: datetime | None = None) -> float:
     except (ValueError, TypeError):
         return 0.0
     age_hours = max(0.0, (now - ts).total_seconds() / 3600)
-    return math.exp(-age_hours / _HALF_LIFE_HOURS)
+    return float(0.5 ** (age_hours / _HALF_LIFE_HOURS))
 
 
 def _generic_categories(

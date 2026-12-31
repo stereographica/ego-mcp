@@ -12,6 +12,7 @@ import pytest
 from mcp.types import TextContent
 
 import ego_mcp.server as server_mod
+from ego_mcp._server_param_validation import InvalidParameterError
 from ego_mcp.chromadb_compat import load_chromadb
 from ego_mcp.config import EgoConfig
 from ego_mcp.consolidation import (
@@ -413,7 +414,7 @@ class TestDesireModulationQuestionForgetting:
         for item in store._data.get("question_log", []):
             if isinstance(item, dict) and item.get("id") == qid:
                 item["created_at"] = (
-                    datetime.now(timezone.utc) - timedelta(days=90)
+                    datetime.now(timezone.utc) - timedelta(days=125)
                 ).isoformat()
         store._save()
 
@@ -509,7 +510,7 @@ class TestIntrospect:
         for item in store._data.get("question_log", []):
             if isinstance(item, dict) and item.get("id") == qid:
                 item["created_at"] = (
-                    datetime.now(timezone.utc) - timedelta(days=60)
+                    datetime.now(timezone.utc) - timedelta(days=85)
                 ).isoformat()
         store._save()
 
@@ -548,7 +549,7 @@ class TestIntrospect:
         for item in store._data.get("question_log", []):
             if isinstance(item, dict) and item.get("id") == qid:
                 item["created_at"] = (
-                    datetime.now(timezone.utc) - timedelta(days=60)
+                    datetime.now(timezone.utc) - timedelta(days=85)
                 ).isoformat()
         store._save()
 
@@ -896,7 +897,7 @@ class TestRemember:
         assert saved.emotional_trace.arousal == pytest.approx(0.1)
 
     @pytest.mark.asyncio
-    async def test_remember_falls_back_for_unknown_emotion_label(
+    async def test_remember_rejects_an_unknown_emotion_label(
         self,
         config: EgoConfig,
         memory: MemoryStore,
@@ -904,21 +905,17 @@ class TestRemember:
         episodes: EpisodeStore,
         consolidation: ConsolidationEngine,
     ) -> None:
-        result = await _call(
-            "remember",
-            {"content": "Unknown emotion mapping fallback", "emotion": "bittersweet"},
-            config,
-            memory,
-            desire,
-            episodes,
-            consolidation,
-        )
-        memory_id = result.split("Saved (", 1)[1].split(").", 1)[0]
-        saved = await memory.get_by_id(memory_id)
-        assert saved is not None
-        assert saved.emotional_trace.intensity == pytest.approx(0.5)
-        assert saved.emotional_trace.valence == pytest.approx(0.0)
-        assert saved.emotional_trace.arousal == pytest.approx(0.5)
+        with pytest.raises(InvalidParameterError, match="bittersweet"):
+            await _call(
+                "remember",
+                {"content": "Unknown emotion label", "emotion": "bittersweet"},
+                config,
+                memory,
+                desire,
+                episodes,
+                consolidation,
+            )
+        assert memory.collection_count() == 0
 
     def test_emotion_defaults_include_common_negative_labels(self) -> None:
         from ego_mcp._server_surface_memory import EMOTION_DEFAULTS

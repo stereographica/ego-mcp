@@ -720,7 +720,7 @@ class TestHandleRememberWorkspaceSync:
                 {"content": "Sync will fail", "emotion": "neutral"},
             )
         assert "Saved (" in result
-        assert "Workspace sync failed" in caplog.text
+        assert "follow-up failed: syncing to the workspace" in caplog.text
 
     @pytest.mark.asyncio
     async def test_private_memory_skips_sync(
@@ -1108,7 +1108,7 @@ class TestHandleRememberSharedWith:
                 },
             )
         assert "Saved (" in result
-        assert "Shared episode creation failed" in caplog.text
+        assert "follow-up failed: creating the shared episode" in caplog.text
 
 
 class TestHandleRememberSharedWithInteractions:
@@ -1197,7 +1197,7 @@ class TestHandleRememberSharedWithInteractions:
             remember_config.data_dir / "relationships" / "models.json"
         )
         assert "Saved (" in result
-        assert "Shared episode creation failed" in caplog.text
+        assert "follow-up failed: creating the shared episode" in caplog.text
         assert reloaded.get("Dana").total_interactions == 1
         assert reloaded.get("Dana").communication_style["calm"] == 1.0
 
@@ -1241,7 +1241,7 @@ class TestHandleRememberSharedWithInteractions:
         )
         assert result.count("A shared moment after a while") == 1
         assert (
-            "A shared moment after a while — about about a month since the last."
+            "A shared moment after a while — about a month since the last."
             in result
         )
         assert reloaded.raw("alice")["reunion_note"]["wake_up_shown"] is False
