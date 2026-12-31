@@ -175,17 +175,6 @@ If any filter applied (emotion, category, date, valence, arousal):
 - Clamps confidence to [0.0, 1.0]
 - Persists to ChromaDB
 
-### AssociationEngine (association.py)
-**spread() Method**
-- Breadth-first expansion from seed memory IDs
-- Depth-first with configurable max_depth (default: 2)
-- Two link sources:
-  1. **Explicit Links**: Use link.confidence weight (default 1.0)
-  2. **Implicit Links**: Re-search each node, weight by (1.0 - distance) (default 0.7)
-- Scores = sum of weighted confidences by depth
-- Returns top_k results, excluding seeds
-- Visited set prevents cycles
-
 ## 6. Memory Consolidation
 
 ### ConsolidationEngine (consolidation.py)
@@ -276,7 +265,6 @@ If any filter applied (emotion, category, date, valence, arousal):
 - **Embedding**: `/ego-mcp/src/ego_mcp/embedding.py` (EgoEmbeddingFunction, providers)
 - **Hopfield**: `/ego-mcp/src/ego_mcp/hopfield.py` (ModernHopfieldNetwork)
 - **Consolidation**: `/ego-mcp/src/ego_mcp/consolidation.py` (ConsolidationEngine)
-- **Association**: `/ego-mcp/src/ego_mcp/association.py` (AssociationEngine)
 - **Episodes**: `/ego-mcp/src/ego_mcp/episode.py` (Episode, EpisodeStore)
 - **ChromaDB Compat**: `/ego-mcp/src/ego_mcp/chromadb_compat.py` (loader)
 - **Server Tools**: `/ego-mcp/src/ego_mcp/server.py` (handlers: _handle_remember, _handle_recall, etc.)

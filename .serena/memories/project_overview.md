@@ -52,7 +52,6 @@ MCP server providing cognitive scaffolding tools for AI personality continuity.
 | `relationship.py`   | Relationship tracking                    |
 | `episode.py`        | Episodic memory                          |
 | `consolidation.py`  | Memory consolidation                     |
-| `association.py`    | Associative memory                       |
 | `self_model.py`     | Self-model representation                |
 | `interoception.py`  | Internal state sensing                   |
 | `workspace_sync.py` | Workspace synchronization                |
