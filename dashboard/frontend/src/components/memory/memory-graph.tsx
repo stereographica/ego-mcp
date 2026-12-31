@@ -1,57 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 
-import {
-  Background,
-  Controls,
-  MarkerType,
-  MiniMap,
-  ReactFlow,
-  useReactFlow,
-  type Edge,
-  type EdgeTypes,
-  type Node,
-  type NodeMouseHandler,
-  type NodeTypes,
-} from '@xyflow/react'
+import { Maximize, Minus, Plus } from 'lucide-react'
 
-import {
-  calcMemoryNodeRadius,
-  calcNotionNodeRadius,
-  nodeMatchesQuery,
-} from '@/components/memory/memory-graph-utils'
-import {
-  getEdgeStroke,
-  getNodeBorderColor,
-  getNodeFillColor,
-  getNodeTextColor,
-  wasAccessedRecently,
-} from '@/components/memory/memory-graph-palette'
-import { MemoryEdge } from './memory-edge'
-import { MemoryNode } from './memory-node'
-import { NotionNode } from './notion-node'
-import { useForceLayout } from '@/hooks/use-force-layout'
+import { nodeMatchesQuery } from '@/components/memory/memory-graph-utils'
+import type { LayoutMode } from '@/components/memory/memory-layout'
+import { useGraphLayout } from '@/hooks/use-graph-layout'
 import type {
   MemoryNetworkNode,
   MemoryNetworkPath,
   MemoryNetworkResponse,
 } from '@/types'
-
-type LayoutMode = 'force' | 'hierarchical' | 'radial'
-
-type GraphNodeData = {
-  label: string
-  color: string
-  textColor: string
-  borderColor: string
-  radius: number
-  tooltipLines: string[]
-  highlighted: boolean
-  dimmed: boolean
-  faded: boolean
-  conviction: boolean
-  isPrivate: boolean
-  recentlyAccessed: boolean
-}
+import { buildScene } from './graph-scene'
+import { GraphView, type GraphPointer } from './graph-view'
 
 type MemoryGraphProps = {
   network: MemoryNetworkResponse
@@ -72,15 +32,6 @@ type MemoryGraphProps = {
   onSetPathEnd: (nodeId: string) => void
   onPinNode: (nodeId: string, point: { x: number; y: number }) => void
 }
-
-const nodeTypes = {
-  memory: MemoryNode,
-  notion: NotionNode,
-} as NodeTypes
-
-const edgeTypes = { memory: MemoryEdge } as EdgeTypes
-
-const pathEdgeKey = (source: string, target: string) => `${source}->${target}`
 
 const buildNodeTooltipLines = (node: MemoryNetworkNode) => {
   if (node.is_notion) {
@@ -107,27 +58,11 @@ const buildNodeTooltipLines = (node: MemoryNetworkNode) => {
   ].filter((line): line is string => Boolean(line))
 }
 
-const ViewportController = ({
-  targetNodeId,
-  positions,
-}: {
-  targetNodeId: string | null
-  positions: Map<string, { x: number; y: number }>
-}) => {
-  const { setCenter } = useReactFlow()
+const ZOOM_STEP = 1.4
+const PAN_STEP = 60
 
-  useEffect(() => {
-    if (!targetNodeId) return
-    const point = positions.get(targetNodeId)
-    if (!point) return
-    void setCenter(point.x, point.y, {
-      zoom: 1.15,
-      duration: 350,
-    })
-  }, [positions, setCenter, targetNodeId])
-
-  return null
-}
+const controlClass =
+  'flex h-8 w-8 items-center justify-center border-slate-700 bg-slate-950/90 text-slate-200 hover:bg-slate-800'
 
 export const MemoryGraph = ({
   network,
@@ -148,140 +83,137 @@ export const MemoryGraph = ({
   onSetPathEnd,
   onPinNode,
 }: MemoryGraphProps) => {
-  const [contextMenu, setContextMenu] = useState<{
-    node: MemoryNetworkNode
-    x: number
-    y: number
-  } | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const minimapRef = useRef<HTMLCanvasElement>(null)
+  const viewRef = useRef<GraphView | null>(null)
+  const [contextMenu, setContextMenu] = useState<GraphPointer | null>(null)
+  const [hover, setHover] = useState<GraphPointer | null>(null)
 
-  const positions = useForceLayout({
+  const graph = useGraphLayout({
     network,
     layout,
     focusNodeId: focusedNodeId,
     pinnedPositions,
   })
-
-  const matchingIds = useMemo(
-    () =>
-      new Set(
-        network.nodes
-          .filter((node) => nodeMatchesQuery(node, searchQuery))
-          .map((node) => node.id),
-      ),
-    [network.nodes, searchQuery],
+  // While a new layout is computed, the previous graph stays on screen.
+  const shownNetwork = graph?.network
+  const scene = useMemo(
+    () => (shownNetwork ? buildScene(shownNetwork) : null),
+    [shownNetwork],
   )
 
-  const pathEdges = useMemo(() => {
-    const keys = new Set<string>()
-    for (const [source, target] of path?.edge_pairs ?? []) {
-      keys.add(pathEdgeKey(source, target))
-      keys.add(pathEdgeKey(target, source))
+  const emphasis = useMemo(() => {
+    const searching = searchQuery.trim().length > 0
+    const matches = new Set<number>()
+    if (searching) {
+      shownNetwork?.nodes.forEach((node, index) => {
+        if (nodeMatchesQuery(node, searchQuery)) matches.add(index)
+      })
     }
-    return keys
-  }, [path?.edge_pairs])
-
-  const flowNodes = useMemo<Node<GraphNodeData>[]>(() => {
-    const hasSearch = searchQuery.trim().length > 0
-    return network.nodes.map((node, index) => {
-      const position =
-        positions.get(node.id) ??
-        ({
-          x: 160 + index * 24,
-          y: 160 + index * 12,
-        } as const)
-      const highlighted =
-        matchingIds.has(node.id) ||
-        path?.node_ids.includes(node.id) ||
-        node.id === focusedNodeId
-      const fillColor = getNodeFillColor(node)
-      const textColor = getNodeTextColor(fillColor)
-      return {
-        id: node.id,
-        type: node.is_notion ? 'notion' : 'memory',
-        position,
-        draggable: false,
-        selected: node.id === selectedNodeId,
-        data: {
-          label: node.label ?? node.id,
-          color: fillColor,
-          textColor,
-          borderColor: getNodeBorderColor(node, fillColor),
-          radius: node.is_notion
-            ? calcNotionNodeRadius(node)
-            : calcMemoryNodeRadius(node),
-          tooltipLines: buildNodeTooltipLines(node),
-          highlighted,
-          dimmed: hasSearch && !matchingIds.has(node.id),
-          faded: !node.is_notion && (node.decay ?? 1) < 0.3,
-          conviction: Boolean(node.is_conviction),
-          isPrivate: Boolean(node.is_private),
-          recentlyAccessed:
-            !node.is_notion && wasAccessedRecently(node.last_accessed),
-        },
-      }
-    })
+    const indexOf = (id: string | null | undefined) =>
+      scene?.indexById.get(id ?? '') ?? -1
+    const pathEdges = new Set<string>()
+    for (const [source, target] of path?.edge_pairs ?? []) {
+      pathEdges.add(`${indexOf(source)}:${indexOf(target)}`)
+      pathEdges.add(`${indexOf(target)}:${indexOf(source)}`)
+    }
+    return {
+      selected: indexOf(selectedNodeId),
+      highlighted: new Set([
+        ...matches,
+        ...(path?.node_ids ?? []).map(indexOf),
+        indexOf(focusedNodeId),
+      ]),
+      searching,
+      matches,
+      pathEdges,
+      showEdgeLabels,
+    }
   }, [
     focusedNodeId,
-    matchingIds,
-    network.nodes,
-    path?.node_ids,
-    positions,
+    path,
+    scene,
     searchQuery,
     selectedNodeId,
+    showEdgeLabels,
+    shownNetwork,
   ])
 
-  const flowEdges = useMemo<Edge[]>(
-    () =>
-      network.edges.map((edge, index) => {
-        const isPathEdge = pathEdges.has(pathEdgeKey(edge.source, edge.target))
-        const directed = !['related', 'similar', 'notion_related'].includes(
-          edge.link_type,
-        )
-        return {
-          id: `${edge.source}-${edge.target}-${edge.link_type}-${index}`,
-          type: 'memory',
-          source: edge.source,
-          target: edge.target,
-          markerEnd: directed
-            ? {
-                type: MarkerType.ArrowClosed,
-                color: isPathEdge ? '#f59e0b' : getEdgeStroke(edge.link_type),
-              }
-            : undefined,
-          data: {
-            link_type: edge.link_type,
-            confidence: edge.confidence,
-            highlighted: isPathEdge,
-            showLabel: showEdgeLabels,
-          },
-        }
-      }),
-    [network.edges, pathEdges, showEdgeLabels],
-  )
+  const nodeFor = (nodeId: string | undefined) => {
+    const index = scene?.indexById.get(nodeId ?? '')
+    return index == null ? undefined : shownNetwork?.nodes[index]
+  }
 
-  const handleNodeClick: NodeMouseHandler = (_event, flowNode) => {
-    const node = network.nodes.find((candidate) => candidate.id === flowNode.id)
-    if (node) {
-      onSelectNode(node)
+  const handleClick = useEffectEvent((nodeId: string | null) => {
+    setContextMenu(null)
+    const node = nodeFor(nodeId ?? undefined)
+    if (node) onSelectNode(node)
+  })
+  const handleDoubleClick = useEffectEvent((nodeId: string) => {
+    setContextMenu(null)
+    onFocusNeighborhood(nodeId)
+  })
+
+  useEffect(() => {
+    if (!canvasRef.current || !minimapRef.current) return
+    const view = new GraphView(canvasRef.current, minimapRef.current, {
+      onClick: (nodeId) => handleClick(nodeId),
+      onDoubleClick: (nodeId) => handleDoubleClick(nodeId),
+      onContextMenu: setContextMenu,
+      onHover: setHover,
+    })
+    viewRef.current = view
+    return () => {
+      view.destroy()
+      viewRef.current = null
     }
-    setContextMenu(null)
-  }
+  }, [])
 
-  const handleNodeDoubleClick: NodeMouseHandler = (_event, flowNode) => {
-    onFocusNeighborhood(flowNode.id)
-    setContextMenu(null)
-  }
+  useEffect(() => {
+    if (scene && graph) viewRef.current?.setGraph(scene, graph.positions)
+  }, [graph, scene])
 
-  const handleNodeContextMenu: NodeMouseHandler = (event, flowNode) => {
+  useEffect(() => {
+    viewRef.current?.setEmphasis(emphasis)
+  }, [emphasis])
+
+  useEffect(() => {
+    viewRef.current?.fit()
+  }, [focusedNodeId, layout])
+
+  const targetNodeId = searchFocusNodeId ?? selectedNodeId
+  useEffect(() => {
+    if (targetNodeId) viewRef.current?.centerOn(targetNodeId)
+  }, [targetNodeId])
+
+  const handleKeyDown = (event: React.KeyboardEvent) => {
+    const view = viewRef.current
+    const actions: Record<string, () => void> = {
+      '+': () => view?.zoomBy(ZOOM_STEP),
+      '=': () => view?.zoomBy(ZOOM_STEP),
+      '-': () => view?.zoomBy(1 / ZOOM_STEP),
+      '0': () => view?.fit(),
+      ArrowLeft: () => view?.panBy(PAN_STEP, 0),
+      ArrowRight: () => view?.panBy(-PAN_STEP, 0),
+      ArrowUp: () => view?.panBy(0, PAN_STEP),
+      ArrowDown: () => view?.panBy(0, -PAN_STEP),
+    }
+    const action = actions[event.key]
+    if (!action || event.ctrlKey || event.metaKey) return
     event.preventDefault()
-    const node = network.nodes.find((candidate) => candidate.id === flowNode.id)
-    if (!node) return
-    setContextMenu({
-      node,
-      x: event.clientX,
-      y: event.clientY,
+    action()
+  }
+
+  const pinNode = (nodeId: string) => {
+    const index = scene?.indexById.get(nodeId)
+    if (index == null || !graph) return
+    onPinNode(nodeId, {
+      x: graph.positions[index * 2],
+      y: graph.positions[index * 2 + 1],
     })
   }
+
+  const hoveredNode = contextMenu ? undefined : nodeFor(hover?.nodeId)
 
   return (
     <div className="memory-graph-surface relative min-w-0 overflow-hidden rounded-xl border bg-gradient-to-br from-slate-950 via-slate-900 to-slate-800">
@@ -323,93 +255,126 @@ export const MemoryGraph = ({
         ) : null}
       </div>
 
-      <div className="h-[640px] w-full" onClick={() => setContextMenu(null)}>
-        <ReactFlow
-          fitView
-          nodes={flowNodes}
-          edges={flowEdges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          onNodeClick={handleNodeClick}
-          onNodeDoubleClick={handleNodeDoubleClick}
-          onNodeContextMenu={handleNodeContextMenu}
-          nodesConnectable={false}
-          elementsSelectable
-          proOptions={{ hideAttribution: true }}
-        >
-          <ViewportController
-            targetNodeId={
-              searchFocusNodeId ?? selectedNodeId ?? focusedNodeId ?? null
-            }
-            positions={positions}
-          />
-          <MiniMap
-            zoomable
-            pannable
-            bgColor="rgba(2, 6, 23, 0.95)"
-            maskColor="rgba(2, 6, 23, 0.7)"
-            nodeColor={(node) => String(node.data?.color ?? '#94a3b8')}
-          />
-          <Controls />
-          <Background color="rgba(148, 163, 184, 0.15)" gap={18} />
-        </ReactFlow>
-      </div>
-
-      {contextMenu ? (
-        <div
-          className="bg-popover text-popover-foreground absolute z-20 min-w-44 rounded-lg border p-1 shadow-lg"
-          style={{
-            left: contextMenu.x,
-            top: contextMenu.y,
-            transform: 'translate(-12px, 8px)',
-          }}
-        >
+      <div className="relative h-[640px] w-full overflow-hidden">
+        <canvas
+          ref={canvasRef}
+          role="img"
+          tabIndex={0}
+          aria-label={`Memory graph with ${network.nodes.length} nodes and ${network.edges.length} edges. Use the search box to select a node.`}
+          className="block h-full w-full touch-none focus-visible:outline-2 focus-visible:-outline-offset-2"
+          onKeyDown={handleKeyDown}
+        />
+        <div className="absolute bottom-3 left-3 divide-y divide-slate-700 overflow-hidden rounded-md border border-slate-700">
           <button
             type="button"
-            className="hover:bg-muted flex w-full rounded-md px-3 py-2 text-left text-sm"
-            onClick={() => {
-              const point = positions.get(contextMenu.node.id)
-              if (point) {
-                onPinNode(contextMenu.node.id, point)
-              }
-              setContextMenu(null)
-            }}
+            aria-label="Zoom in"
+            className={controlClass}
+            onClick={() => viewRef.current?.zoomBy(ZOOM_STEP)}
           >
-            Pin this node
+            <Plus className="h-4 w-4" />
           </button>
           <button
             type="button"
-            className="hover:bg-muted flex w-full rounded-md px-3 py-2 text-left text-sm"
-            onClick={() => {
-              onFocusNeighborhood(contextMenu.node.id)
-              onLayoutChange('radial')
-              setContextMenu(null)
-            }}
+            aria-label="Zoom out"
+            className={controlClass}
+            onClick={() => viewRef.current?.zoomBy(1 / ZOOM_STEP)}
           >
-            Show neighborhood
+            <Minus className="h-4 w-4" />
           </button>
           <button
             type="button"
-            className="hover:bg-muted flex w-full rounded-md px-3 py-2 text-left text-sm"
-            onClick={() => {
-              onSetPathStart(contextMenu.node.id)
-              setContextMenu(null)
-            }}
+            aria-label="Fit graph to view"
+            className={controlClass}
+            onClick={() => viewRef.current?.fit()}
           >
-            Set path start
-          </button>
-          <button
-            type="button"
-            className="hover:bg-muted flex w-full rounded-md px-3 py-2 text-left text-sm"
-            onClick={() => {
-              onSetPathEnd(contextMenu.node.id)
-              setContextMenu(null)
-            }}
-          >
-            Set path end
+            <Maximize className="h-4 w-4" />
           </button>
         </div>
-      ) : null}
+        <canvas
+          ref={minimapRef}
+          aria-hidden
+          className="absolute right-3 bottom-3 h-[110px] w-[160px] cursor-pointer touch-none rounded-md border border-slate-600 bg-slate-950/90"
+        />
+        {graph?.settled ? null : (
+          <p
+            role="status"
+            className="pointer-events-none absolute top-3 left-3 rounded bg-slate-950/80 px-2 py-1 text-xs text-slate-300"
+          >
+            Arranging nodes...
+          </p>
+        )}
+
+        {hover && hoveredNode ? (
+          <div
+            role="tooltip"
+            className="bg-popover text-popover-foreground pointer-events-none absolute z-30 w-max max-w-64 min-w-48 rounded-lg border px-3 py-2 text-left text-[11px] leading-relaxed shadow-xl"
+            style={{
+              left: `clamp(8rem, ${hover.x}px, calc(100% - 8rem))`,
+              top: hover.y,
+              transform:
+                hover.y > 200
+                  ? 'translate(-50%, calc(-100% - 14px))'
+                  : 'translate(-50%, 18px)',
+            }}
+          >
+            {buildNodeTooltipLines(hoveredNode).map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </div>
+        ) : null}
+
+        {contextMenu ? (
+          <div
+            className="bg-popover text-popover-foreground absolute z-20 w-44 rounded-lg border p-1 shadow-lg"
+            style={{
+              left: `min(${contextMenu.x}px, calc(100% - 11.5rem))`,
+              top: `min(${contextMenu.y}px, calc(100% - 10rem))`,
+            }}
+          >
+            <button
+              type="button"
+              className="hover:bg-muted flex w-full rounded-md px-3 py-2 text-left text-sm"
+              onClick={() => {
+                pinNode(contextMenu.nodeId)
+                setContextMenu(null)
+              }}
+            >
+              Pin this node
+            </button>
+            <button
+              type="button"
+              className="hover:bg-muted flex w-full rounded-md px-3 py-2 text-left text-sm"
+              onClick={() => {
+                onFocusNeighborhood(contextMenu.nodeId)
+                onLayoutChange('radial')
+                setContextMenu(null)
+              }}
+            >
+              Show neighborhood
+            </button>
+            <button
+              type="button"
+              className="hover:bg-muted flex w-full rounded-md px-3 py-2 text-left text-sm"
+              onClick={() => {
+                onSetPathStart(contextMenu.nodeId)
+                setContextMenu(null)
+              }}
+            >
+              Set path start
+            </button>
+            <button
+              type="button"
+              className="hover:bg-muted flex w-full rounded-md px-3 py-2 text-left text-sm"
+              onClick={() => {
+                onSetPathEnd(contextMenu.nodeId)
+                setContextMenu(null)
+              }}
+            >
+              Set path end
+            </button>
+          </div>
+        ) : null}
+      </div>
     </div>
   )
 }
