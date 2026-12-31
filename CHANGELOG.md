@@ -4,6 +4,8 @@ ego-mcp / dashboard のリリース履歴。
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-31
+
 ### Changed
 - ego-mcp: ログの既定出力先を `/tmp` からリポジトリ直下の `logs/`(gitignore 対象)に変更。チェックアウト外にインストールした場合は `~/.ego-mcp/logs`。`EGO_MCP_LOG_DIR` を指定している場合の出力先は従来どおり
 - ego-mcp: ログを日次でローテートするよう変更 — 日付が変わると新しい `ego-mcp-YYYY-MM-DD.log` へ切り替え(従来は起動時の日付のファイルに書き続けていた)、過去分は最新 30 ファイルを残して削除する。保持数は `EGO_MCP_LOG_BACKUP_COUNT` で変更でき、`0` で無制限
@@ -19,6 +21,7 @@ ego-mcp / dashboard のリリース履歴。
 - dashboard: 期間の指定に応じて集計の刻みを広げる(1 分〜1 日以上、1 系列あたり最大約 720 点)— 従来は最大 5 分で固定だった。感情・time phase・surface timeline・trust / shared episodes の履歴も、720 件を超えると同じ刻みに間引く
 - dashboard: History タブの更新間隔を期間に応じて 2 秒 / 10 秒 / 60 秒に変更し、前回の取得が終わるまで次を始めない
 - dashboard: Memory API を高速化 — 記憶の詳細は対象の 1 件だけを読み、subgraph / path では全体の指標を計算しない。大きなグラフでは betweenness の標本数を減らす
+- バージョンアップ: ego-mcp `1.9.0` → `1.9.1`, dashboard `0.3.0` → `0.3.1`, dashboard/frontend `0.3.0` → `0.3.1`
 
 ### Removed
 - ego-mcp: Python 3.14 で古い ChromaDB を読み込むための互換処理(Pydantic / `typing.ByteString`)を削除 — ChromaDB 1.5.9 では不要

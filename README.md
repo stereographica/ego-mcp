@@ -115,7 +115,7 @@ Nine more handle upkeep, such as consolidating memories, resolving questions, an
 
 - **Storage is local.** Everything is kept in `~/.ego-mcp/data`. Set `EGO_MCP_DATA_DIR` to change that.
 - **Text goes to your embedding provider.** Gemini or OpenAI receives the content of memories and search queries, including memories marked `private`.
-- **Logs contain memory content.** The server writes tool inputs and outputs as plain text to `/tmp`. Set `EGO_MCP_LOG_DIR` to change the location. Marking a memory `private` redacts it from `remember` and `recall` log entries, but other tools may still quote it.
+- **Logs contain memory content.** The server writes tool inputs and outputs as plain text to `logs/` in the repository (`~/.ego-mcp/logs` when installed outside a checkout). Set `EGO_MCP_LOG_DIR` to change the location. Marking a memory `private` redacts it from `remember` and `recall` log entries, but other tools may still quote it.
 - **ChromaDB, the vector store, sends its own usage telemetry.** Set `ANONYMIZED_TELEMETRY=False` to turn it off.
 
 ## Dashboard
