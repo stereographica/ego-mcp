@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import ego_mcp._server_backend_handlers as backend_handlers_mod
+import ego_mcp._server_backend_consolidate as consolidate_mod
 from ego_mcp._memory_serialization import links_to_json, memory_to_chromadb
 from ego_mcp._server_runtime import get_tool_metadata, reset_tool_metadata
 from ego_mcp.config import EgoConfig
@@ -29,17 +29,7 @@ from ego_mcp.types import (
     MemorySearchResult,
     Notion,
 )
-
-
-class FakeEmbeddingProvider:
-    async def embed(self, texts: list[str]) -> list[list[float]]:
-        vectors: list[list[float]] = []
-        for text in texts:
-            seed = hash(text) % 1000
-            vec = [((seed + i) % 100) / 100.0 for i in range(64)]
-            norm = sum(x * x for x in vec) ** 0.5
-            vectors.append([x / norm for x in vec])
-        return vectors
+from tests.fakes import FakeEmbeddingProvider
 
 
 @pytest.fixture
@@ -513,7 +503,7 @@ class TestConsolidationEngine:
     ) -> None:
         notion_store = NotionStore(config.data_dir / "notions.json")
         monkeypatch.setattr(
-            backend_handlers_mod,
+            consolidate_mod,
             "get_notion_store",
             lambda: notion_store,
         )
@@ -540,7 +530,7 @@ class TestConsolidationEngine:
         await store.link_memories(m1.id, m3.id)
         await store.link_memories(m2.id, m3.id)
 
-        result = await backend_handlers_mod._handle_consolidate(
+        result = await consolidate_mod._handle_consolidate(
             store,
             ConsolidationEngine(),
         )
@@ -587,7 +577,7 @@ class TestConsolidationEngine:
             def get_client(self) -> FakeClient:
                 return FakeClient()
 
-        person_memory_ids = backend_handlers_mod._load_person_memory_ids(
+        person_memory_ids = consolidate_mod._load_person_memory_ids(
             FakeMemory(data_dir),  # type: ignore[arg-type]
         )
 
@@ -602,7 +592,7 @@ class TestConsolidationEngine:
     ) -> None:
         notion_store = NotionStore(config.data_dir / "notions.json")
         monkeypatch.setattr(
-            backend_handlers_mod,
+            consolidate_mod,
             "get_notion_store",
             lambda: notion_store,
         )
@@ -669,7 +659,7 @@ class TestConsolidationEngine:
                     detected_clusters=((m1.id, m2.id, m3.id),),
                 )
 
-        result = await backend_handlers_mod._handle_consolidate(
+        result = await consolidate_mod._handle_consolidate(
             store,
             FakeConsolidation(),  # type: ignore[arg-type]
         )
@@ -710,9 +700,7 @@ class TestConsolidationEngine:
                 last_reinforced="2026-02-11T12:00:00+00:00",
             )
         )
-        monkeypatch.setattr(
-            backend_handlers_mod, "get_notion_store", lambda: notion_store
-        )
+        monkeypatch.setattr(consolidate_mod, "get_notion_store", lambda: notion_store)
         monkeypatch.setattr(
             "ego_mcp.notion.timezone_utils.now",
             lambda: datetime.fromisoformat("2026-02-20T12:00:00+00:00"),
@@ -727,7 +715,7 @@ class TestConsolidationEngine:
                     refreshed_memories=0,
                 )
 
-        result = await backend_handlers_mod._handle_consolidate(
+        result = await consolidate_mod._handle_consolidate(
             store,
             FakeConsolidation(),  # type: ignore[arg-type]
         )
@@ -785,9 +773,7 @@ class TestConsolidationEngine:
                 last_reinforced="2026-01-01T12:00:00+00:00",
             )
         )
-        monkeypatch.setattr(
-            backend_handlers_mod, "get_notion_store", lambda: notion_store
-        )
+        monkeypatch.setattr(consolidate_mod, "get_notion_store", lambda: notion_store)
         monkeypatch.setattr(
             "ego_mcp.notion.timezone_utils.now",
             lambda: datetime.fromisoformat("2026-02-20T12:00:00+00:00"),
@@ -802,7 +788,7 @@ class TestConsolidationEngine:
                     refreshed_memories=0,
                 )
 
-        await backend_handlers_mod._handle_consolidate(
+        await consolidate_mod._handle_consolidate(
             store,
             FakeConsolidation(),  # type: ignore[arg-type]
         )
@@ -870,7 +856,7 @@ class TestPersonBackfill:
             )
 
             engine = ConsolidationEngine()
-            text = await backend_handlers_mod._handle_consolidate(store, engine)
+            text = await consolidate_mod._handle_consolidate(store, engine)
 
             # Verify backfill was reported
             assert "Backfilled involved_person_ids" in text
@@ -934,7 +920,7 @@ class TestPersonBackfill:
             )
 
             engine = ConsolidationEngine()
-            text = await backend_handlers_mod._handle_consolidate(store, engine)
+            text = await consolidate_mod._handle_consolidate(store, engine)
 
             # First run backfills to ["alice"]. Now persist ["bob"] to ChromaDB
             # to verify the second run skips already-populated memories.
@@ -950,7 +936,7 @@ class TestPersonBackfill:
             )
 
             # Second run should not backfill since involved_person_ids is now set
-            text = await backend_handlers_mod._handle_consolidate(store, engine)
+            text = await consolidate_mod._handle_consolidate(store, engine)
             assert "Backfilled involved_person_ids" not in text
 
             # Verify involved_person_ids was NOT changed to ["alice"]
@@ -1009,7 +995,7 @@ class TestPersonBackfill:
             )
 
             engine = ConsolidationEngine()
-            text = await backend_handlers_mod._handle_consolidate(store, engine)
+            text = await consolidate_mod._handle_consolidate(store, engine)
 
             # Should report backfilling at most 50 (set order is non-deterministic)
             assert "Backfilled involved_person_ids for" in text
@@ -1057,7 +1043,7 @@ class TestPersonBackfill:
             )
 
             engine = ConsolidationEngine()
-            text = await backend_handlers_mod._handle_consolidate(store, engine)
+            text = await consolidate_mod._handle_consolidate(store, engine)
 
             # Should not report backfill
             assert "Backfilled involved_person_ids" not in text

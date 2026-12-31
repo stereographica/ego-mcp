@@ -17,6 +17,7 @@ from ego_mcp._server_surface_core import _handle_introspect
 from ego_mcp.config import EgoConfig
 from ego_mcp.derived import stagnation as stagnation_lens
 from ego_mcp.derived.contract import DerivedFile, DerivedReader, write_lens_file
+from ego_mcp.desire_catalog import default_desire_catalog
 from ego_mcp.notion import NotionStore
 from ego_mcp.relationship import RelationshipStore
 from ego_mcp.types import Memory, Notion
@@ -58,8 +59,13 @@ class _FakeMemory:
     async def get_by_id(self, memory_id: str) -> Memory | None:
         return self.by_id.get(memory_id)
 
+    def private_ids(self, _memory_ids: list[str]) -> set[str]:
+        return set()
+
 
 class _FakeDesire:
+    catalog = default_desire_catalog()
+
     def emergent_directions(self) -> dict[str, str]:
         return {}
 

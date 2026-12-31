@@ -556,6 +556,31 @@ def find_duplicate_components(
     return components
 
 
+def _redirect_references(store: NotionStore, old_id: str, new_id: str) -> None:
+    """Make every notion that points at ``old_id`` point at ``new_id``."""
+
+    def redirected(owner: Notion, notion_ids: list[str]) -> list[str]:
+        renamed = (new_id if known == old_id else known for known in notion_ids)
+        return [known for known in dict.fromkeys(renamed) if known != owner.id]
+
+    for notion in store.list_all():
+        related = notion.related_notion_ids
+        meta_fields = dict(notion.meta_fields)
+        for key, meta_field in notion.meta_fields.items():
+            linked = linked_notion_ids(meta_field)
+            if redirected(notion, linked) != linked:
+                meta_fields[key] = {
+                    "type": "notion_ids",
+                    "notion_ids": redirected(notion, linked),
+                }
+        if old_id in related or meta_fields != notion.meta_fields:
+            store.update(
+                notion.id,
+                related_notion_ids=redirected(notion, related),
+                meta_fields=meta_fields,
+            )
+
+
 def merge_notions(
     store: NotionStore,
     keep_id: str,
@@ -601,41 +626,7 @@ def merge_notions(
     if not store.delete(absorb.id, remember=False):
         return merged
 
-    for notion in store.list_all():
-        if absorb.id not in notion.related_notion_ids:
-            continue
-        rewritten_related = list(
-            dict.fromkeys(
-                keep.id if related_id == absorb.id else related_id
-                for related_id in notion.related_notion_ids
-                if related_id and related_id != notion.id
-            )
-        )
-        store.update(notion.id, related_notion_ids=rewritten_related)
-
-    for notion in store.list_all():
-        rewritten_meta: dict[str, Any] = {}
-        for key, mf in notion.meta_fields.items():
-            if not isinstance(mf, dict):
-                rewritten_meta[key] = mf
-                continue
-            if mf.get("type") == "notion_ids":
-                raw_ids = mf.get("notion_ids", [])
-                if not isinstance(raw_ids, list):
-                    rewritten_meta[key] = mf
-                    continue
-                new_ids = [
-                    (keep.id if nid == absorb.id else nid) for nid in raw_ids if nid
-                ]
-                if notion.id == keep.id:
-                    new_ids = [nid for nid in new_ids if nid != keep.id]
-                new_ids = list(dict.fromkeys(new_ids))
-                rewritten_meta[key] = {**mf, "notion_ids": new_ids}
-            else:
-                rewritten_meta[key] = mf
-        if rewritten_meta != notion.meta_fields:
-            store.update(notion.id, meta_fields=rewritten_meta)
-
+    _redirect_references(store, absorb.id, keep.id)
     return store.get_by_id(keep.id)
 
 
@@ -887,6 +878,23 @@ class GraphNeighborhood:
     truncated: bool = False
 
 
+def linked_notion_ids(meta_field: MetaField) -> list[str]:
+    """Return the notions a meta field points at; none for the other types.
+
+    The file can be edited by hand, so the list itself is not a given.
+    """
+    ids = meta_field.get("notion_ids") if meta_field["type"] == "notion_ids" else None
+    return [str(linked) for linked in ids if linked] if isinstance(ids, list) else []
+
+
+def meta_suffix(notion: Notion) -> str:
+    """List a notion's meta fields as ``" meta=[key:type, ...]"``."""
+    if not notion.meta_fields:
+        return ""
+    fields = ", ".join(f"{k}:{v['type']}" for k, v in notion.meta_fields.items())
+    return f" meta=[{fields}]"
+
+
 def short_label(label: str) -> str:
     """Label as shown inside an edge reference."""
     return label[:27] + "..." if len(label) > 30 else label
@@ -920,6 +928,87 @@ def _memory_to_graph_node(memory: Memory, depth: int) -> GraphNode:
     )
 
 
+class _GraphWalk:
+    """Breadth-first walk over notions, memories and the links between them."""
+
+    def __init__(self, notion_store: NotionStore, memory_store: Any) -> None:
+        self._notion_store = notion_store
+        self._memory_store = memory_store
+        self._notions_by_memory: dict[str, list[str]] = {}
+        for notion in notion_store.list_all():
+            for memory_id in notion.source_memory_ids:
+                self._notions_by_memory.setdefault(memory_id, []).append(notion.id)
+        self.nodes: list[GraphNode] = []
+        self.truncated = False
+        self._edges: list[GraphEdge] = []
+        self._visited: set[str] = set()
+        self._queue: deque[tuple[str, int]] = deque()
+
+    async def run(self, seed_id: str, depth: int) -> None:
+        self._queue.append((seed_id, 0))
+        while self._queue and len(self.nodes) < _MAX_EXPLORE_NODES:
+            node_id, node_depth = self._queue.popleft()
+            if node_id in self._visited or node_depth > depth:
+                continue
+            self._visited.add(node_id)
+            await self._visit(node_id, node_depth, expand=node_depth < depth)
+        # The cap stops the walk early; surface that so a truncated view isn't
+        # mistaken for a complete one.
+        self.truncated = any(node_id not in self._visited for node_id, _ in self._queue)
+
+    async def _visit(self, node_id: str, depth: int, *, expand: bool) -> None:
+        if node_id.startswith("notion_"):
+            notion = self._notion_store.get_by_id(node_id)
+            if notion is None:
+                return
+            self.nodes.append(_notion_to_graph_node(notion, depth))
+            if expand:
+                self._follow_notion(notion, depth)
+        else:
+            memory = await self._memory_store.get_by_id(node_id)
+            if memory is None:
+                return
+            self.nodes.append(_memory_to_graph_node(memory, depth))
+            if expand:
+                self._follow_memory(memory, depth)
+
+    def _follow_notion(self, notion: Notion, depth: int) -> None:
+        for related_id in notion.related_notion_ids:
+            self._follow(notion.id, related_id, "related_notion", depth)
+        for memory_id in notion.source_memory_ids:
+            self._follow(notion.id, memory_id, "source_memory", depth)
+        for key, meta_field in notion.meta_fields.items():
+            for linked_id in linked_notion_ids(meta_field):
+                self._follow(notion.id, linked_id, "meta_link", depth, key)
+
+    def _follow_memory(self, memory: Memory, depth: int) -> None:
+        for link in memory.linked_ids:
+            self._follow(
+                memory.id, link.target_id, "memory_link", depth, link.link_type.value
+            )
+        for notion_id in self._notions_by_memory.get(memory.id, []):
+            self._follow(memory.id, notion_id, "source_memory", depth)
+
+    def _follow(
+        self, source: str, target: str, edge_type: str, depth: int, label: str = ""
+    ) -> None:
+        # Record the edge even when the target is already visited, so back-edges
+        # and cycles are not silently dropped. Self-edges carry no information.
+        if source != target:
+            self._edges.append(GraphEdge(source, target, edge_type, label))
+        self._queue.append((target, depth + 1))
+
+    def edges(self) -> list[GraphEdge]:
+        """Return each edge between two nodes of the graph once."""
+        shown = {node.id for node in self.nodes}
+        unique = {
+            (edge.source_id, edge.target_id, edge.edge_type, edge.label): edge
+            for edge in self._edges
+            if edge.source_id in shown and edge.target_id in shown
+        }
+        return list(unique.values())
+
+
 async def explore_neighborhood(
     seed_id: str,
     depth: int,
@@ -927,135 +1016,20 @@ async def explore_neighborhood(
     memory_store: Any,
 ) -> GraphNeighborhood | None:
     """BFS from a seed notion or memory, returning the local graph."""
-    seed_memory: Memory | None = None
-    if seed_id.startswith("notion_"):
-        seed_notion = notion_store.get_by_id(seed_id)
-        if seed_notion is None:
-            return None
-        seed_node = _notion_to_graph_node(seed_notion, 0)
-        seed_type = "notion"
-    elif seed_id.startswith("mem_"):
-        seed_memory = await memory_store.get_by_id(seed_id)
-        if seed_memory is None:
-            return None
-        seed_node = _memory_to_graph_node(seed_memory, 0)
-        seed_type = "memory"
-    else:
+    if not seed_id.startswith(("notion_", "mem_")):
         return None
-
-    memory_to_notions: dict[str, list[str]] = {}
-    for notion in notion_store.list_all():
-        for mid in notion.source_memory_ids:
-            memory_to_notions.setdefault(mid, []).append(notion.id)
-
-    nodes: list[GraphNode] = [seed_node]
-    edges: list[GraphEdge] = []
-    visited: set[str] = {seed_id}
-    queue: deque[tuple[str, str, int]] = deque()
-
-    def _record_edge(source: str, target: str, edge_type: str, label: str = "") -> None:
-        # Record the edge even when the target is already visited, so back-edges
-        # and cycles among graph nodes are not silently dropped. Self-edges carry
-        # no information; unreachable and duplicate edges are pruned at the end.
-        if source != target:
-            edges.append(GraphEdge(source, target, edge_type, label))
-
-    def _link_type_label(link: Any) -> str:
-        link_type = link.link_type
-        return link_type.value if hasattr(link_type, "value") else str(link_type)
-
-    def _enqueue_notion_neighbors(nid: str, current_depth: int) -> None:
-        notion = notion_store.get_by_id(nid)
-        if notion is None:
-            return
-        for rid in notion.related_notion_ids:
-            _record_edge(nid, rid, "related_notion")
-            if rid not in visited:
-                queue.append((rid, "notion", current_depth + 1))
-        for mid in notion.source_memory_ids:
-            _record_edge(nid, mid, "source_memory")
-            if mid not in visited:
-                queue.append((mid, "memory", current_depth + 1))
-        for mkey, mfield in notion.meta_fields.items():
-            if isinstance(mfield, dict) and mfield.get("type") == "notion_ids":
-                linked_nids = mfield.get("notion_ids", [])
-                if isinstance(linked_nids, list):
-                    for linked_nid in linked_nids:
-                        _record_edge(nid, linked_nid, "meta_link", mkey)
-                        if linked_nid not in visited:
-                            queue.append((linked_nid, "notion", current_depth + 1))
-
-    def _enqueue_memory_neighbors(mid: str, current_depth: int) -> None:
-        for nid in memory_to_notions.get(mid, []):
-            _record_edge(mid, nid, "source_memory")
-            if nid not in visited:
-                queue.append((nid, "notion", current_depth + 1))
-
-    if seed_type == "notion":
-        _enqueue_notion_neighbors(seed_id, 0)
-    elif seed_memory is not None:
-        for link in seed_memory.linked_ids:
-            _record_edge(seed_id, link.target_id, "memory_link", _link_type_label(link))
-            if link.target_id not in visited:
-                queue.append((link.target_id, "memory", 1))
-        _enqueue_memory_neighbors(seed_id, 0)
-
-    while queue and len(nodes) < _MAX_EXPLORE_NODES:
-        current_id, node_type, current_depth = queue.popleft()
-        if current_id in visited or current_depth > depth:
-            continue
-        visited.add(current_id)
-
-        if node_type == "notion":
-            found_notion = notion_store.get_by_id(current_id)
-            if found_notion is None:
-                continue
-            nodes.append(_notion_to_graph_node(found_notion, current_depth))
-            if current_depth < depth:
-                _enqueue_notion_neighbors(current_id, current_depth)
-        else:
-            found_memory = await memory_store.get_by_id(current_id)
-            if found_memory is None:
-                continue
-            nodes.append(_memory_to_graph_node(found_memory, current_depth))
-            if current_depth < depth:
-                for link in found_memory.linked_ids:
-                    _record_edge(
-                        current_id,
-                        link.target_id,
-                        "memory_link",
-                        _link_type_label(link),
-                    )
-                    if link.target_id not in visited:
-                        queue.append((link.target_id, "memory", current_depth + 1))
-                _enqueue_memory_neighbors(current_id, current_depth)
-
-    # The cap stops the BFS early; surface that so a truncated view isn't
-    # mistaken for a complete one.
-    truncated = bool(queue) and len(nodes) >= _MAX_EXPLORE_NODES
-
-    # Keep only edges between nodes that made it into the graph, and drop exact
-    # duplicates (the same link reached via multiple paths or listed twice).
-    reachable = {n.id for n in nodes}
-    seen_edges: set[tuple[str, str, str, str]] = set()
-    deduped_edges: list[GraphEdge] = []
-    for edge in edges:
-        if edge.source_id not in reachable or edge.target_id not in reachable:
-            continue
-        key = (edge.source_id, edge.target_id, edge.edge_type, edge.label)
-        if key in seen_edges:
-            continue
-        seen_edges.add(key)
-        deduped_edges.append(edge)
-
+    walk = _GraphWalk(notion_store, memory_store)
+    await walk.run(seed_id, depth)
+    if not walk.nodes:
+        return None
     return GraphNeighborhood(
         seed_id=seed_id,
-        seed_type=seed_type,
-        seed_label=seed_node.label,
-        nodes=nodes,
-        edges=deduped_edges,
+        seed_type=walk.nodes[0].node_type,
+        seed_label=walk.nodes[0].label,
+        nodes=walk.nodes,
+        edges=walk.edges(),
         requested_depth=depth,
-        truncated=truncated,
+        truncated=walk.truncated,
     )
 
 

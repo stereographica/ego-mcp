@@ -13,6 +13,7 @@ from typing import Any, cast
 import pytest
 from mcp.types import TextContent
 
+import ego_mcp._server_backend_consolidate as consolidate_mod
 import ego_mcp._server_backend_handlers as backend_handlers_mod
 import ego_mcp._server_context as context_mod
 import ego_mcp._server_runtime as runtime_mod
@@ -28,7 +29,11 @@ from ego_mcp._server_runtime import (
 from ego_mcp.config import EgoConfig
 from ego_mcp.consolidation import ConsolidationStats, MergeCandidate
 from ego_mcp.desire import DesireEngine
-from ego_mcp.desire_catalog import default_desire_catalog, desire_catalog_settings_path
+from ego_mcp.desire_catalog import (
+    DesireCatalog,
+    default_desire_catalog,
+    desire_catalog_settings_path,
+)
 from ego_mcp.embedding import EgoEmbeddingFunction, EmbeddingProvider
 from ego_mcp.memory import MemoryStore
 from ego_mcp.notion import NotionStore
@@ -41,6 +46,7 @@ from ego_mcp.types import (
     MemorySearchResult,
     Notion,
 )
+from tests.fakes import FakeEmbeddingProvider
 
 
 def _seed_high_desire(desire: DesireEngine, name: str) -> float:
@@ -190,8 +196,11 @@ class TestImplicitSatisfactionFromServer:
     async def test_handle_recall_includes_related_notions(
         self,
         monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
     ) -> None:
         class FakeMemoryStore:
+            _last_recall_metadata: dict[str, object] = {}
+
             def collection_count(self) -> int:
                 return 3
 
@@ -264,7 +273,7 @@ class TestImplicitSatisfactionFromServer:
         )
 
         text = await memory_surface_mod._handle_recall(
-            cast(Any, SimpleNamespace()),
+            cast(Any, SimpleNamespace(data_dir=tmp_path)),
             cast(Any, FakeMemoryStore()),
             {"context": "home", "n_results": 1},
         )
@@ -277,8 +286,11 @@ class TestImplicitSatisfactionFromServer:
     async def test_handle_recall_includes_source_memory_related_notions(
         self,
         monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
     ) -> None:
         class FakeMemoryStore:
+            _last_recall_metadata: dict[str, object] = {}
+
             def collection_count(self) -> int:
                 return 1
 
@@ -344,7 +356,7 @@ class TestImplicitSatisfactionFromServer:
         )
 
         text = await memory_surface_mod._handle_recall(
-            cast(Any, SimpleNamespace()),
+            cast(Any, SimpleNamespace(data_dir=tmp_path)),
             cast(Any, FakeMemoryStore()),
             {"context": "shared", "n_results": 1},
         )
@@ -716,15 +728,6 @@ class TestImplicitSatisfactionFromServer:
         desire: DesireEngine,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        class FakeEmbeddingProvider:
-            async def embed(self, texts: list[str]) -> list[list[float]]:
-                vectors: list[list[float]] = []
-                for text in texts:
-                    seed = hash(text) % 1000
-                    vec = [((seed + i) % 100) / 100.0 for i in range(64)]
-                    norm = sum(x * x for x in vec) ** 0.5
-                    vectors.append([x / norm for x in vec])
-                return vectors
 
         monkeypatch.setenv("GEMINI_API_KEY", "test-key")
         monkeypatch.setenv("EGO_MCP_DATA_DIR", str(tmp_path / "ego-data"))
@@ -804,9 +807,10 @@ class TestImplicitSatisfactionFromServer:
             def ema_levels(self) -> dict[str, float]:
                 return {}
 
-            @property
-            def catalog(self) -> None:
-                return None
+            catalog = default_desire_catalog()
+
+            def require_valid_catalog(self) -> DesireCatalog:
+                return self.catalog
 
             def emergent_directions(self) -> dict[str, str]:
                 return {}
@@ -1208,6 +1212,8 @@ class TestWakeUpServerHandler:
                 return []
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -1315,6 +1321,8 @@ class TestWakeUpServerHandler:
                 return []
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -1611,7 +1619,7 @@ class TestForgetToolServerHandlers:
                     ),
                 )
 
-        text = await backend_handlers_mod._handle_consolidate(
+        text = await consolidate_mod._handle_consolidate(
             cast(Any, object()),
             cast(Any, FakeConsolidation()),
         )
@@ -2443,6 +2451,8 @@ class TestIntrospectNetwork:
                 return []
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 

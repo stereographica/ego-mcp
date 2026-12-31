@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, cast
 
+import numpy as np
 import pytest
 
 from ego_mcp import _memory_queries, timezone_utils
@@ -151,9 +152,10 @@ class _AdvancedCollection:
         ]
         payload: dict[str, list[Any]] = {"ids": [row[0] for row in found]}
         if include == ["embeddings"]:
-            payload["embeddings"] = [
-                [float(index), 0.0, 0.0] for index, _row in enumerate(found)
-            ]
+            # The real collection returns an array, whose truth value is an error.
+            payload["embeddings"] = np.array(  # type: ignore[assignment]
+                [[float(index), 0.0, 0.0] for index, _row in enumerate(found)]
+            )
         else:
             payload["documents"] = [row[1] for row in found]
             payload["metadatas"] = [row[2] for row in found]

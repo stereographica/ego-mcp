@@ -19,25 +19,9 @@ from ego_mcp.memory import (
     count_emotions_weighted,
 )
 from ego_mcp.types import Emotion, EmotionalTrace, Memory, MemorySearchResult
+from tests.fakes import FakeEmbeddingProvider
 
 # --- Fake embedding provider for tests ---
-
-
-class FakeEmbeddingProvider:
-    """Returns deterministic embeddings for testing."""
-
-    async def embed(self, texts: list[str]) -> list[list[float]]:
-        """Generate simple hash-based embeddings."""
-        results = []
-        for text in texts:
-            # Simple deterministic embedding based on text hash
-            h = hash(text) % 10000
-            vec = [(h + i) % 100 / 100.0 for i in range(64)]
-            # Normalize
-            norm = sum(x * x for x in vec) ** 0.5
-            vec = [x / norm for x in vec]
-            results.append(vec)
-        return results
 
 
 @pytest.fixture

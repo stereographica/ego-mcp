@@ -100,7 +100,7 @@ class MemoryStore:
             try:
                 server.stop()
             except Exception:
-                pass
+                logger.debug("ChromaDB did not stop cleanly", exc_info=True)
         self._client = None
         self._collection = None
 

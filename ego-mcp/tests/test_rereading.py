@@ -545,7 +545,7 @@ class _HandlerMemoryStore:
 
 @pytest.mark.asyncio
 async def test_handler_passes_latest_emotion_as_access_mood(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     import ego_mcp._server_surface_memory as mem_mod
 
@@ -556,7 +556,9 @@ async def test_handler_passes_latest_emotion_as_access_mood(
     monkeypatch.setattr(mem_mod, "_collect_resonant_persons", lambda *a, **k: [])
 
     await mem_mod._handle_recall(
-        cast(Any, SimpleNamespace()), cast(Any, store), {"context": "x"}
+        cast(Any, SimpleNamespace(data_dir=tmp_path)),
+        cast(Any, store),
+        {"context": "x"},
     )
 
     assert store.recall_kwargs["access_mood"] == "melancholy"
@@ -564,7 +566,7 @@ async def test_handler_passes_latest_emotion_as_access_mood(
 
 @pytest.mark.asyncio
 async def test_handler_access_mood_is_empty_without_memories(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Nothing saved in this process yet: the mood stays unknown, no scan."""
     import ego_mcp._server_surface_memory as mem_mod
@@ -574,7 +576,9 @@ async def test_handler_access_mood_is_empty_without_memories(
     monkeypatch.setattr(mem_mod, "_collect_resonant_persons", lambda *a, **k: [])
 
     await mem_mod._handle_recall(
-        cast(Any, SimpleNamespace()), cast(Any, store), {"context": "x"}
+        cast(Any, SimpleNamespace(data_dir=tmp_path)),
+        cast(Any, store),
+        {"context": "x"},
     )
 
     assert store.recall_kwargs["access_mood"] == ""
@@ -582,7 +586,7 @@ async def test_handler_access_mood_is_empty_without_memories(
 
 @pytest.mark.asyncio
 async def test_handler_access_mood_survives_a_failing_lookup(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A broken mood lookup must not cost the recall itself."""
     import ego_mcp._server_surface_memory as mem_mod
@@ -597,7 +601,9 @@ async def test_handler_access_mood_survives_a_failing_lookup(
     monkeypatch.setattr(mem_mod, "_collect_resonant_persons", lambda *a, **k: [])
 
     text = await mem_mod._handle_recall(
-        cast(Any, SimpleNamespace()), cast(Any, store), {"context": "x"}
+        cast(Any, SimpleNamespace(data_dir=tmp_path)),
+        cast(Any, store),
+        {"context": "x"},
     )
 
     assert store.recall_kwargs["access_mood"] == ""
@@ -606,7 +612,7 @@ async def test_handler_access_mood_survives_a_failing_lookup(
 
 @pytest.mark.asyncio
 async def test_handler_places_reread_line_after_notions_before_people(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     import ego_mcp._server_surface_memory as mem_mod
 
@@ -632,7 +638,9 @@ async def test_handler_places_reread_line_after_notions_before_people(
     )
 
     text = await mem_mod._handle_recall(
-        cast(Any, SimpleNamespace()), cast(Any, store), {"context": "x"}
+        cast(Any, SimpleNamespace(data_dir=tmp_path)),
+        cast(Any, store),
+        {"context": "x"},
     )
 
     reread = "You've come back to [mem_x] before — anxious, then calm, then grateful."
@@ -643,7 +651,7 @@ async def test_handler_places_reread_line_after_notions_before_people(
 
 @pytest.mark.asyncio
 async def test_handler_omits_reread_line_when_unqualified(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     import ego_mcp._server_surface_memory as mem_mod
 
@@ -653,7 +661,9 @@ async def test_handler_omits_reread_line_when_unqualified(
     monkeypatch.setattr(mem_mod, "_collect_resonant_persons", lambda *a, **k: [])
 
     text = await mem_mod._handle_recall(
-        cast(Any, SimpleNamespace()), cast(Any, store), {"context": "x"}
+        cast(Any, SimpleNamespace(data_dir=tmp_path)),
+        cast(Any, store),
+        {"context": "x"},
     )
 
     assert "You've come back to" not in text
@@ -661,7 +671,7 @@ async def test_handler_omits_reread_line_when_unqualified(
 
 @pytest.mark.asyncio
 async def test_handler_does_not_alter_the_memory_text(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """T9: re-reading records the return, never rewrites what was written."""
     import ego_mcp._server_surface_memory as mem_mod
@@ -673,7 +683,9 @@ async def test_handler_does_not_alter_the_memory_text(
     monkeypatch.setattr(mem_mod, "_collect_resonant_persons", lambda *a, **k: [])
 
     text = await mem_mod._handle_recall(
-        cast(Any, SimpleNamespace()), cast(Any, store), {"context": "x"}
+        cast(Any, SimpleNamespace(data_dir=tmp_path)),
+        cast(Any, store),
+        {"context": "x"},
     )
 
     assert "I was afraid the whole way home." in text
@@ -681,7 +693,7 @@ async def test_handler_does_not_alter_the_memory_text(
 
 @pytest.mark.asyncio
 async def test_handler_empty_recall_clears_the_suppression_marker(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A recall that returns nothing at all still counts as "not in a row"."""
     import ego_mcp._server_surface_memory as mem_mod
@@ -694,7 +706,9 @@ async def test_handler_empty_recall_clears_the_suppression_marker(
     monkeypatch.setattr(mem_mod, "_collect_resonant_persons", lambda *a, **k: [])
 
     text = await mem_mod._handle_recall(
-        cast(Any, SimpleNamespace()), cast(Any, empty_store), {"context": "x"}
+        cast(Any, SimpleNamespace(data_dir=tmp_path)),
+        cast(Any, empty_store),
+        {"context": "x"},
     )
 
     assert "No related memories found." in text
@@ -704,7 +718,7 @@ async def test_handler_empty_recall_clears_the_suppression_marker(
 
 @pytest.mark.asyncio
 async def test_handler_unqualified_recall_clears_the_suppression_marker(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """An intervening recall without a qualifying memory must not keep the
     previous one suppressed until the process restarts."""
@@ -718,21 +732,21 @@ async def test_handler_unqualified_recall_clears_the_suppression_marker(
     reread = "You've come back to [mem_x] before"
 
     first = await mem_mod._handle_recall(
-        cast(Any, SimpleNamespace()),
+        cast(Any, SimpleNamespace(data_dir=tmp_path)),
         cast(Any, _HandlerMemoryStore([_result(mem)], "calm")),
         {"context": "x"},
     )
     assert reread in first
 
     middle = await mem_mod._handle_recall(
-        cast(Any, SimpleNamespace()),
+        cast(Any, SimpleNamespace(data_dir=tmp_path)),
         cast(Any, _HandlerMemoryStore([_result(plain)], "calm")),
         {"context": "x"},
     )
     assert "You've come back to" not in middle
 
     third = await mem_mod._handle_recall(
-        cast(Any, SimpleNamespace()),
+        cast(Any, SimpleNamespace(data_dir=tmp_path)),
         cast(Any, _HandlerMemoryStore([_result(mem)], "calm")),
         {"context": "x"},
     )

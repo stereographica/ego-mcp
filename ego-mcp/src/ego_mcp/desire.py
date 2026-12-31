@@ -128,7 +128,7 @@ def generate_emergent_from_recent_memories(
         try:
             catalog = engine.require_valid_catalog()
             min_memories = catalog.emergent.min_recent_memories
-        except Exception:
+        except DesireConfigurationError:
             min_memories = 3
 
     dominant = _dominant_recent_emotion(memories, window_hours, min_memories)

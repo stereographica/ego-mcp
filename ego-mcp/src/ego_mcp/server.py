@@ -18,8 +18,8 @@ from ego_mcp._log_privacy import (
     redact_private_text,
 )
 from ego_mcp._server_backend_configure_desires import _handle_configure_desires
+from ego_mcp._server_backend_consolidate import _handle_consolidate
 from ego_mcp._server_backend_handlers import (
-    _handle_consolidate,
     _handle_create_episode,
     _handle_curate_notions,
     _handle_forget,
@@ -27,9 +27,6 @@ from ego_mcp._server_backend_handlers import (
     _handle_link_memories,
     _handle_update_relationship,
     _handle_update_self,
-)
-from ego_mcp._server_backend_handlers import (
-    pop_tool_context as pop_backend_tool_context,
 )
 from ego_mcp._server_context import _relationship_store
 from ego_mcp._server_emotion_formatting import _truncate_for_log
@@ -61,7 +58,6 @@ from ego_mcp._server_surface_memory import (
     _handle_recall,
     _handle_remember,
 )
-from ego_mcp._server_surface_memory import pop_tool_context as pop_memory_tool_context
 from ego_mcp._server_tools import BACKEND_TOOLS, SURFACE_TOOLS
 from ego_mcp.config import EgoConfig
 from ego_mcp.consolidation import ConsolidationEngine
@@ -126,7 +122,9 @@ def _mark_private_notion_labels(memory: MemoryStore, output: str) -> None:
         try:
             is_private = bool(memory.private_ids(notion.source_memory_ids))
         except Exception:
-            logger.warning("Could not check notion sources; label not logged")
+            logger.warning(
+                "Could not check notion sources; label not logged", exc_info=True
+            )
             is_private = True
         if is_private:
             for text in shown:
@@ -150,10 +148,6 @@ async def _completion_log_context(
 ) -> dict[str, object]:
     """Attach periodic telemetry snapshots for dashboard projection."""
     extra: dict[str, object] = {}
-    if name in {"remember", "recall"}:
-        extra.update(pop_memory_tool_context(name))
-    if name == "consolidate":
-        extra.update(pop_backend_tool_context(name))
     tool_metadata = get_tool_metadata()
     extra.update(tool_metadata)
     desire_levels = tool_metadata.get("desire_levels")

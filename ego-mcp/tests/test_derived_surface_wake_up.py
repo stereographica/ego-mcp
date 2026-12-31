@@ -16,6 +16,7 @@ from ego_mcp._server_runtime import get_tool_metadata, reset_tool_metadata
 from ego_mcp._server_surface_core import _handle_wake_up
 from ego_mcp.config import EgoConfig
 from ego_mcp.derived.contract import DerivedFile, DerivedReader, write_lens_file
+from ego_mcp.desire_catalog import default_desire_catalog
 from ego_mcp.types import Memory
 
 NOW = datetime(2026, 9, 17, 9, 0, tzinfo=timezone.utc)
@@ -72,6 +73,8 @@ class _FakeMemory:
 
 
 class _FakeDesire:
+    catalog = default_desire_catalog()
+
     _state: dict[str, Any] = {}
 
     @property

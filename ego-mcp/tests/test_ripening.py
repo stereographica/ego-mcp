@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import ego_mcp._server_backend_handlers as backend_mod
+import ego_mcp._server_backend_consolidate as consolidate_mod
 import ego_mcp._server_runtime as runtime_mod
 import ego_mcp._server_surface_attune as attune_mod
 import ego_mcp._server_surface_core as core_mod
@@ -27,6 +27,7 @@ from ego_mcp._server_surface_memory import _handle_remember
 from ego_mcp.config import EgoConfig
 from ego_mcp.consolidation import ConsolidationStats
 from ego_mcp.desire import DesireEngine
+from ego_mcp.desire_catalog import default_desire_catalog
 from ego_mcp.impulse import ImpulseManager
 from ego_mcp.notion import NotionStore
 from ego_mcp.relationship import RelationshipStore
@@ -117,6 +118,7 @@ class FakeMemoryStore:
 
 
 class FakeDesire:
+    catalog = default_desire_catalog()
     _state: dict[str, Any] = {}
 
     @property
@@ -373,7 +375,7 @@ async def test_consolidate_feeds_questions_and_reports_verbatim_line(
         data_dir=config.data_dir,
     )
     monkeypatch.setattr(
-        backend_mod,
+        consolidate_mod,
         "get_notion_store",
         lambda: NotionStore(config.data_dir / "notions.json"),
     )
@@ -387,7 +389,7 @@ async def test_consolidate_feeds_questions_and_reports_verbatim_line(
                 refreshed_memories=0,
             )
 
-    result = await backend_mod._handle_consolidate(
+    result = await consolidate_mod._handle_consolidate(
         cast(Any, memory),
         cast(Any, FakeConsolidation()),
         config,

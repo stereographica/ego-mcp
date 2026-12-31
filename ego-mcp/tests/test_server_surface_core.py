@@ -23,6 +23,7 @@ from ego_mcp._server_surface_core import (
     _merge_topic_hints,
 )
 from ego_mcp.config import EgoConfig
+from ego_mcp.desire_catalog import default_desire_catalog
 from ego_mcp.relationship import RelationshipStore
 from ego_mcp.self_model import SelfModelStore
 from ego_mcp.types import Emotion, Memory, Notion
@@ -316,6 +317,8 @@ class TestHandleIntrospect:
         mem.list_recent = AsyncMock(return_value=[])
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -343,6 +346,8 @@ class TestHandleIntrospect:
         mem.list_recent = AsyncMock(return_value=[])
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -370,6 +375,8 @@ class TestHandleIntrospect:
         mem.list_recent = AsyncMock(return_value=[])
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -402,6 +409,8 @@ class TestHandleIntrospect:
         mem.list_recent = AsyncMock(return_value=[])
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 
@@ -450,6 +459,7 @@ class _FakeWakeMemory:
 
 
 class _FakeWakeDesire:
+    catalog = default_desire_catalog()
     _state: dict[str, Any] = {}
 
     @property
@@ -746,16 +756,13 @@ class TestActivePersonsTelemetry:
 
         monkeypatch.setattr(
             core_mod,
-            "_format_active_persons",
-            lambda *a, **k: "\nAlice and Bob surfaced on their own.",
-        )
-        monkeypatch.setattr(
-            core_mod,
-            "_get_active_person_ids",
-            lambda *a, **k: ["alice", "bob"],
+            "_active_persons_section",
+            lambda _store: ("\nAlice and Bob surfaced on their own.", ["alice", "bob"]),
         )
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             @property
             def ema_levels(self) -> dict[str, float]:
                 return {}
@@ -796,16 +803,13 @@ class TestActivePersonsTelemetry:
 
         monkeypatch.setattr(
             core_mod,
-            "_format_active_persons",
-            lambda *a, **k: "\nAlice surfaced on their own.",
-        )
-        monkeypatch.setattr(
-            core_mod,
-            "_get_active_person_ids",
-            lambda *a, **k: ["alice"],
+            "_active_persons_section",
+            lambda _store: ("\nAlice surfaced on their own.", ["alice"]),
         )
 
         class FakeDesire:
+            catalog = default_desire_catalog()
+
             def emergent_directions(self) -> dict[str, str]:
                 return {}
 

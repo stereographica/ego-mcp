@@ -45,6 +45,34 @@ def test_emotion_defaults_include_contentment_and_melancholy_values() -> None:
     assert EMOTION_DEFAULTS["melancholy"] == pytest.approx((0.5, -0.4, 0.2))
 
 
+def test_emotion_defaults_agree_with_the_feeling_they_stand_for() -> None:
+    pleasant = {
+        *("happy excited calm curious contemplative thoughtful grateful").split(),
+        *("content fulfilled touched moved hopeful peaceful love warm").split(),
+        *("nostalgic contentment surprised").split(),
+    }
+    unpleasant = {
+        *("vulnerable concerned sad anxious angry frustrated lonely").split(),
+        *("afraid ashamed bored melancholy").split(),
+    }
+    assert pleasant | unpleasant | {"neutral"} == set(EMOTION_DEFAULTS)
+    assert {n for n, (_, valence, _) in EMOTION_DEFAULTS.items() if valence > 0} == (
+        pleasant
+    )
+    assert {n for n, (_, valence, _) in EMOTION_DEFAULTS.items() if valence < 0} == (
+        unpleasant
+    )
+    arousal = {name: values[2] for name, values in EMOTION_DEFAULTS.items()}
+    activated = ("excited", "anxious", "angry", "afraid", "surprised")
+    subdued = ("calm", "peaceful", "content", "contentment", "sad", "melancholy")
+    assert min(arousal[name] for name in activated) >= 0.8
+    assert max(arousal[name] for name in (*subdued, "bored", "fulfilled")) <= 0.2
+    for intensity, valence, level in EMOTION_DEFAULTS.values():
+        assert 0.3 <= intensity <= 0.8
+        assert -1.0 <= valence <= 1.0
+        assert 0.0 <= level <= 1.0
+
+
 def test_remember_schema_includes_anticipated_at_verbatim() -> None:
     remember_tool = next(tool for tool in SURFACE_TOOLS if tool.name == "remember")
     anticipated_at = remember_tool.inputSchema["properties"]["anticipated_at"]
@@ -757,9 +785,9 @@ class TestHandleRememberNotionUpdates:
             {"content": "Reinforced a notion", "emotion": "happy", "tags": ["test"]},
         )
 
-        from ego_mcp._server_surface_memory import pop_tool_context
+        from ego_mcp._server_runtime import get_tool_metadata
 
-        ctx = pop_tool_context("remember")
+        ctx = get_tool_metadata()
         assert ctx.get("notion_reinforced") == "n1"
         assert ctx.get("notion_confidence") == 0.8
 
@@ -798,9 +826,9 @@ class TestHandleRememberNotionUpdates:
             {"content": "Weakened notion", "emotion": "sad", "tags": ["test"]},
         )
 
-        from ego_mcp._server_surface_memory import pop_tool_context
+        from ego_mcp._server_runtime import get_tool_metadata
 
-        ctx = pop_tool_context("remember")
+        ctx = get_tool_metadata()
         assert ctx.get("notion_weakened") == "n2"
 
     @pytest.mark.asyncio
@@ -838,9 +866,9 @@ class TestHandleRememberNotionUpdates:
             {"content": "Dormant notion", "emotion": "neutral", "tags": ["test"]},
         )
 
-        from ego_mcp._server_surface_memory import pop_tool_context
+        from ego_mcp._server_runtime import get_tool_metadata
 
-        ctx = pop_tool_context("remember")
+        ctx = get_tool_metadata()
         assert ctx.get("notion_dormant") == "n3"
 
 
@@ -1230,9 +1258,9 @@ class TestHandleRememberResurfaced:
             {"content": "Triggering an echo", "emotion": "happy"},
         )
 
-        from ego_mcp._server_surface_memory import pop_tool_context
+        from ego_mcp._server_runtime import get_tool_metadata
 
-        ctx = pop_tool_context("remember")
+        ctx = get_tool_metadata()
         assert ctx.get("resurfaced_memory_id") == "resurf-1"
 
 
@@ -1251,6 +1279,8 @@ class TestRecallPersonTelemetry:
         from ego_mcp._server_runtime import get_tool_metadata
 
         class FakeMemoryStore:
+            _last_recall_metadata: dict[str, object] = {}
+
             def collection_count(self) -> int:
                 return 1
 

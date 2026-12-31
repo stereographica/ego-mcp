@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import logging
-from typing import Any
-
 from ego_mcp import timezone_utils
+from ego_mcp._best_effort import best_effort
 from ego_mcp.relationship import RelationshipStore
 from ego_mcp.types import MemorySearchResult, RecalledPerson
-
-logger = logging.getLogger(__name__)
 
 
 def _collect_resonant_persons(
@@ -72,75 +68,37 @@ def _get_active_person_ids(
     max_persons: int = 2,
 ) -> list[str]:
     """Return person_ids of most recently interacted persons, sorted descending."""
-    try:
-        all_models = relationship_store._data
-    except AttributeError:
-        return []
-    if not all_models:
-        return []
-    active: list[tuple[str, str]] = []
-    for pid, raw in all_models.items():
-        if not isinstance(raw, dict):
-            continue
-        last_int = raw.get("last_interaction")
-        if not last_int:
-            continue
-        active.append((pid, last_int))
-    if not active:
-        return []
-    active.sort(key=lambda x: x[1], reverse=True)
-    return [pid for pid, _ in active[:max_persons]]
+    active = [
+        (person_id, raw["last_interaction"])
+        for person_id, raw in relationship_store._data.items()
+        if isinstance(raw, dict) and raw.get("last_interaction")
+    ]
+    active.sort(key=lambda item: timezone_utils.sort_key(item[1]), reverse=True)
+    return [person_id for person_id, _ in active[:max_persons]]
 
 
 def _format_active_persons(
     relationship_store: RelationshipStore,
     max_persons: int = 2,
 ) -> str:
-    """Format 'people currently in mind' from most recent interactions.
-
-    Returns a short section string or empty string if no persons found.
-    """
-    try:
-        all_models = relationship_store._data
-    except AttributeError:
+    """Name the people currently in mind, or return ``""`` if there are none."""
+    names = [
+        str(relationship_store._data[person_id].get("name") or person_id)
+        for person_id in _get_active_person_ids(relationship_store, max_persons)
+    ]
+    if not names:
         return ""
+    listed = " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
+    return f"\n{listed} surfaced on their own."
 
-    if not all_models:
-        return ""
 
-    # Filter to only persons with last_interaction, then sort descending
-    active: list[tuple[str, str, dict[str, Any]]] = []
-    for pid, raw in all_models.items():
-        if not isinstance(raw, dict):
-            continue
-        last_int = raw.get("last_interaction")
-        if not last_int:
-            continue
-        active.append((pid, last_int, raw))
-
-    if not active:
-        return ""
-
-    active.sort(key=lambda x: x[1], reverse=True)
-
-    persons: list[tuple[str, str]] = []
-    for pid, last_int, raw in active:
-        if len(persons) >= max_persons:
-            break
-        name = raw.get("name") or pid
-        persons.append(
-            (name, last_int[:10] if isinstance(last_int, str) else str(last_int))
+def _active_persons_section(
+    relationship_store: RelationshipStore,
+) -> tuple[str, list[str]]:
+    """The people currently in mind: the line that names them, and their ids."""
+    with best_effort("the active persons"):
+        return (
+            _format_active_persons(relationship_store),
+            _get_active_person_ids(relationship_store),
         )
-
-    if not persons:
-        return ""
-
-    names = [name for name, _ in persons]
-    if len(names) == 1:
-        return f"\n{names[0]} surfaced on their own."
-    elif len(names) == 2:
-        return f"\n{names[0]} and {names[1]} surfaced on their own."
-    else:
-        last = names[-1]
-        others = ", ".join(names[:-1])
-        return f"\n{others} and {last} surfaced on their own."
+    return "", []

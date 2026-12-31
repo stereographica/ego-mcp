@@ -35,23 +35,9 @@ from ego_mcp.notion import NotionStore, generate_notion_from_cluster
 from ego_mcp.self_model import SelfModelStore
 from ego_mcp.types import Memory, MemorySearchResult, Notion
 from ego_mcp.workspace_sync import WorkspaceMemorySync
+from tests.fakes import FakeEmbeddingProvider
 
 chromadb = load_chromadb()
-
-
-# --- Fake embedding provider ---
-
-
-class FakeEmbeddingProvider:
-    async def embed(self, texts: list[str]) -> list[list[float]]:
-        results = []
-        for text in texts:
-            h = hash(text) % 10000
-            vec = [(h + i) % 100 / 100.0 for i in range(64)]
-            norm = sum(x * x for x in vec) ** 0.5
-            vec = [x / norm for x in vec]
-            results.append(vec)
-        return results
 
 
 @pytest.fixture

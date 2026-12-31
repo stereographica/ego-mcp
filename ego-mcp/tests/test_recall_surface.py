@@ -881,7 +881,10 @@ class TestRecallExploreMode:
             )
         )
         monkeypatch.setattr(mem_mod, "get_notion_store", lambda: notion_store)
-        monkeypatch.setattr(mem_mod, "update_tool_metadata", lambda **kw: None)
+        ctx: dict[str, Any] = {}
+        monkeypatch.setattr(
+            mem_mod, "update_tool_metadata", lambda **kw: ctx.update(kw)
+        )
 
         asyncio.run(
             mem_mod._handle_recall(
@@ -890,7 +893,6 @@ class TestRecallExploreMode:
                 {"mode": "explore", "seed": "notion_ctx"},
             )
         )
-        ctx = mem_mod.pop_tool_context("recall")
         assert ctx.get("mode") == "explore"
         assert ctx.get("seed_id") == "notion_ctx"
         assert isinstance(ctx.get("node_count"), int)

@@ -188,6 +188,97 @@ class TestDeriveDesireModulation:
         )
         assert ctx.get("cognitive_coherence", 0) > 0
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("memories", "fading", "expected"),
+        [
+            # Below each threshold nothing is modulated.
+            ([_make_memory(category=Category.TECHNICAL)] * 2, 0, ({}, {}, {})),
+            ([_make_memory(category=Category.CONVERSATION)] * 2, 0, ({}, {}, {})),
+            ([_make_memory(category=Category.INTROSPECTION)], 0, ({}, {}, {})),
+            ([_make_memory(valence=-0.19)], 0, ({}, {}, {})),
+            ([_make_memory(valence=0.19)], 0, ({}, {}, {})),
+            ([_make_memory(primary=Emotion.ANXIOUS)], 0, ({}, {}, {})),
+            # At the threshold.
+            (
+                [_make_memory(category=Category.TECHNICAL)] * 3,
+                0,
+                ({"pattern_seeking": 0.08, "predictability": 0.06}, {}, {}),
+            ),
+            (
+                [_make_memory(category=Category.CONVERSATION)] * 3,
+                0,
+                ({"resonance": 0.06, "social_thirst": -0.04}, {}, {}),
+            ),
+            (
+                [_make_memory(category=Category.INTROSPECTION)] * 2,
+                0,
+                ({"cognitive_coherence": 0.07}, {}, {}),
+            ),
+            (
+                [_make_memory(valence=-0.2)],
+                0,
+                ({}, {"social_thirst": 0.10, "cognitive_coherence": 0.07}, {}),
+            ),
+            (
+                [_make_memory(valence=0.2)],
+                0,
+                ({}, {"curiosity": 0.06, "expression": 0.04}, {}),
+            ),
+            (
+                [_make_memory(primary=Emotion.ANXIOUS)] * 2,
+                0,
+                ({}, {"cognitive_coherence": 0.06, "social_thirst": 0.04}, {}),
+            ),
+            # Anxiety adds to low valence, and both of its parts are capped.
+            (
+                [
+                    _make_memory(
+                        category=Category.DAILY, primary=Emotion.ANXIOUS, valence=-0.6
+                    )
+                ]
+                * 5,
+                0,
+                ({}, {"social_thirst": 0.18, "cognitive_coherence": 0.17}, {}),
+            ),
+            # The strongest surprise counts, not their sum.
+            (
+                [
+                    _make_memory(primary=Emotion.SURPRISED, intensity=0.5),
+                    _make_memory(primary=Emotion.FRUSTRATED, intensity=0.2),
+                ],
+                0,
+                ({}, {}, {"curiosity": 0.13}),
+            ),
+            (
+                [_make_memory(primary=Emotion.EXCITED, intensity=1.0)],
+                0,
+                ({}, {}, {"curiosity": 0.20}),
+            ),
+            # Fading questions, alone and capped on top of introspection.
+            ([], 2, ({"cognitive_coherence": 0.08}, {}, {})),
+            ([], 4, ({"cognitive_coherence": 0.12}, {}, {})),
+            (
+                [_make_memory(category=Category.INTROSPECTION)] * 2,
+                4,
+                ({"cognitive_coherence": 0.19}, {}, {}),
+            ),
+        ],
+    )
+    async def test_strengths_and_thresholds(
+        self,
+        memories: list[Memory],
+        fading: int,
+        expected: tuple[dict[str, float], dict[str, float], dict[str, float]],
+    ) -> None:
+        result = await _derive_desire_modulation(
+            AsyncMock(),
+            recent_memories=memories,
+            fading_important_questions=[{"question": "why?"}] * fading,
+        )
+        for actual, wanted in zip(result, expected, strict=True):
+            assert actual == pytest.approx(wanted)
+
 
 class TestInferTopicsFromMemories:
     def test_technical_memory(self) -> None:

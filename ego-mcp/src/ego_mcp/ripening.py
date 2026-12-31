@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import random
 from dataclasses import dataclass
 from datetime import datetime
@@ -18,6 +19,8 @@ from ego_mcp.self_model import (
     SelfModelStore,
 )
 from ego_mcp.types import Memory, MemorySearchResult, Notion
+
+logger = logging.getLogger(__name__)
 
 RIPENING_FEED_MAX_QUESTIONS = 5
 RIPENING_COMPANION_DISTANCE_MIN = 0.35
@@ -227,6 +230,7 @@ def _notion_tension_deposit(
     try:
         notions = notion_store.list_all()
     except Exception:
+        logger.warning("Ripening could not read the notions", exc_info=True)
         return None
     existing_pairs = _existing_notion_pairs(companions)
     nearby_tags = {
@@ -289,6 +293,7 @@ async def feed_ripening_questions(
                 n_results=RIPENING_SEARCH_N,
             )
         except Exception:
+            logger.warning("Ripening search failed for an open question", exc_info=True)
             results = []
         if not isinstance(results, list):
             results = []
@@ -417,6 +422,7 @@ def _person_name(relationship_store: Any, person_id: str) -> str:
     try:
         rel = relationship_store.get(person_id)
     except Exception:
+        logger.warning("Could not read a relationship; using its ID", exc_info=True)
         rel = None
     return rel.name if rel is not None and rel.name else person_id
 
