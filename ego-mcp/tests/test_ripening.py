@@ -13,6 +13,7 @@ import pytest
 import ego_mcp._server_backend_handlers as backend_mod
 import ego_mcp._server_surface_attune as attune_mod
 import ego_mcp._server_surface_core as core_mod
+import ego_mcp.server as server_mod
 from ego_mcp import timezone_utils
 from ego_mcp._server_backend_handlers import _handle_update_self
 from ego_mcp._server_runtime import get_tool_metadata, reset_tool_metadata
@@ -26,6 +27,7 @@ from ego_mcp._server_surface_memory import _handle_remember
 from ego_mcp.config import EgoConfig
 from ego_mcp.consolidation import ConsolidationStats
 from ego_mcp.desire import DesireEngine
+from ego_mcp.impulse import ImpulseManager
 from ego_mcp.notion import NotionStore
 from ego_mcp.relationship import RelationshipStore
 from ego_mcp.ripening import (
@@ -629,6 +631,10 @@ async def test_reunion_frames_attach_one_shared_question(
     config: EgoConfig,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(
+        server_mod, "_notions", NotionStore(config.data_dir / "notions.json")
+    )
+    monkeypatch.setattr(server_mod, "_impulse", ImpulseManager())
     now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
     monkeypatch.setattr(timezone_utils, "now", lambda: now)
     relationships = RelationshipStore(config.data_dir / "relationships" / "models.json")
@@ -670,6 +676,10 @@ async def test_attune_ripening_presence_probability_and_non_disclosure(
     config: EgoConfig,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(
+        server_mod, "_notions", NotionStore(config.data_dir / "notions.json")
+    )
+    monkeypatch.setattr(server_mod, "_impulse", ImpulseManager())
     reset_tool_metadata()
     now = datetime(2026, 7, 2, 12, tzinfo=timezone.utc)
     monkeypatch.setattr(timezone_utils, "now", lambda: now)

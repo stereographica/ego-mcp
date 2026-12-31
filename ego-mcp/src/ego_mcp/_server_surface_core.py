@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import random
+import sys
 from datetime import date, datetime
 from inspect import isawaitable
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from ego_mcp import timezone_utils
+from ego_mcp._log_privacy import mark_memory_text, mark_private_text
 from ego_mcp._server_context import (
     _derive_desire_modulation,
     _derived_reader,
@@ -24,6 +26,7 @@ from ego_mcp._server_emotion_formatting import (
     _format_month_emotion_layer,
     _format_recent_emotion_layer,
     _format_week_emotion_layer,
+    _quote_memory,
     _tail_quote_for_introspection,
     _truncate_for_quote,
 )
@@ -495,7 +498,7 @@ async def _recurrence_surface_line(
         )
         return (
             f"Around this time {span}: "
-            f'"{_truncate_for_quote(recalled.content, 120)}"'
+            f'"{_quote_memory(recalled, 120)}"'
         )
     except Exception:
         _logger.debug("Skipped recurrence line", exc_info=True)
@@ -525,7 +528,10 @@ async def _dream_surface_block(
         reader.mark_surfaced(str(item["key"]), now=now)
         if first is None or second is None:
             return None
-        threads = item.get("threads")
+        # Threads are tags the two share; a private memory's tags stay private.
+        threads = (
+            None if first.is_private or second.is_private else item.get("threads")
+        )
         update_tool_metadata(
             derived_presented=item["key"],
             dream_presented=item["key"],
@@ -537,8 +543,8 @@ async def _dream_surface_block(
         )
         return (
             "A strange dream:\n"
-            f'  "{_truncate_for_quote(first.content, 80)}"\n'
-            f'  "{_truncate_for_quote(second.content, 80)}"\n'
+            f'  "{_quote_memory(first, 80)}"\n'
+            f'  "{_quote_memory(second, 80)}"\n'
             "They were side by side. Nothing says why."
         )
     except Exception:
@@ -567,13 +573,16 @@ async def _holes_line(
         if worn is None:
             return None
         return (
-            f'  "{_truncate_for_quote(worn.content, 60)}"'
+            f'  "{_quote_memory(worn, 60)}"'
             " — returned to often, linked to nothing."
         )
     if kind == "tag_without_notion":
         tag = item.get("tag")
         if not isinstance(tag, str) or not tag:
             return None
+        tagged = [m for m in await memory.list_recent(n=sys.maxsize) if tag in m.tags]
+        if all(m.is_private for m in tagged):
+            mark_private_text(tag)
         return f'  "{tag}" runs through many memories but no notion holds it.'
     if kind == "straddling":
         straddler = await _memory_by_id(memory, item.get("memory_id"))
@@ -587,7 +596,7 @@ async def _holes_line(
         if left is None or right is None:
             return None
         return (
-            f'  "{_truncate_for_quote(straddler.content, 60)}"'
+            f'  "{_quote_memory(straddler, 60)}"'
             f' stands between "{left.label}" and "{right.label}".'
         )
     return None
@@ -735,8 +744,8 @@ async def _chapter_lines(
             return [
                 "Chapters (unnamed):",
                 f"  A turn around {approx_duration_words(age_days)} ago — "
-                f'from "{_truncate_for_quote(before.content, 60)}"'
-                f' toward "{_truncate_for_quote(after.content, 60)}".',
+                f'from "{_quote_memory(before, 60)}"'
+                f' toward "{_quote_memory(after, 60)}".',
                 "  If it has a name, that's yours to give.",
             ]
         latest_age = _boundary_age_days(all_items[0].get("boundary_week"), now)
@@ -875,7 +884,7 @@ async def _handle_wake_up(
             except Exception:
                 pass
             parts.append(
-                f'Involuntary recall:\n  "{_truncate_for_quote(proust_mem.content, 120)}"'
+                f'Involuntary recall:\n  "{_quote_memory(proust_mem, 120)}"'
             )
 
     # 3b. The dream — never alongside Proust (two involuntary recalls is too
@@ -905,7 +914,7 @@ async def _handle_wake_up(
             m = recent_introspections[0]
             since = m.timestamp[:16] if len(m.timestamp) >= 16 else m.timestamp
             parts.append(
-                f'Last introspection ({since}):\n"{_tail_quote_for_introspection(m.content)}"'
+                f'Last introspection ({since}):\n"{mark_memory_text(m, _tail_quote_for_introspection(m.content))}"'
             )
         else:
             parts.append("No introspection yet.")
@@ -1177,8 +1186,11 @@ async def _handle_introspect(
         if recent_episodes:
             episode_lines.append("Recent episodes:")
             for ep in recent_episodes[:3]:
+                summary = ep.summary[:80]
+                if memory.private_ids(ep.memory_ids):
+                    mark_private_text(summary)
                 episode_lines.append(
-                    f"- [{ep.id}] {ep.summary[:80]}"
+                    f"- [{ep.id}] {summary}"
                     f" ({len(ep.memory_ids)} memories)"
                 )
     except Exception:

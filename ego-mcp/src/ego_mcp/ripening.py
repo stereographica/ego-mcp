@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from ego_mcp import timezone_utils
-from ego_mcp._server_emotion_formatting import _truncate_for_quote
+from ego_mcp._server_emotion_formatting import _quote_memory
 from ego_mcp._server_runtime import update_tool_metadata
 from ego_mcp.absence import approx_duration_words
 from ego_mcp.notion import NotionStore
@@ -370,7 +370,7 @@ async def _memory_snippet_line(
     memory = await memory_store.get_by_id(memory_id)
     if memory is None:
         return None
-    snippet = _truncate_for_quote(memory.content, 60)
+    snippet = _quote_memory(memory, 60)
     age_words = _age_words_from_timestamp(memory.timestamp, now)
     return f'- "{snippet}" ({age_words})'
 
@@ -387,8 +387,8 @@ async def _memory_tension_line(
     right = await memory_store.get_by_id(right_id)
     if left is None or right is None:
         return None
-    left_snippet = _truncate_for_quote(left.content, 60)
-    right_snippet = _truncate_for_quote(right.content, 60)
+    left_snippet = _quote_memory(left, 60)
+    right_snippet = _quote_memory(right, 60)
     return f'- "{left_snippet}" / "{right_snippet}" — these two don\'t agree'
 
 

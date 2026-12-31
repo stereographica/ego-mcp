@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import json
 import math
 import uuid
 from dataclasses import asdict
@@ -12,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ego_mcp import timezone_utils
+from ego_mcp._json_files import atomic_write_json, load_json_object
 from ego_mcp.types import SelfModel
 
 _UPDATABLE_FIELDS = frozenset(
@@ -143,18 +143,10 @@ class SelfModelStore:
         return data
 
     def _load(self) -> None:
-        if not self._path.exists():
-            self._data = self._default_data()
-            return
-        try:
-            parsed = json.loads(self._path.read_text(encoding="utf-8"))
-            if not isinstance(parsed, dict):
-                self._data = self._default_data()
-            else:
-                self._data = {**self._default_data(), **parsed}
-                self._rescue_orphan_unresolved_questions()
-        except (json.JSONDecodeError, OSError):
-            self._data = self._default_data()
+        parsed = load_json_object(self._path)
+        self._data = {**self._default_data(), **(parsed or {})}
+        if parsed is not None:
+            self._rescue_orphan_unresolved_questions()
 
     def _rescue_orphan_unresolved_questions(self) -> None:
         unresolved = self._data.get("unresolved_questions", [])
@@ -213,11 +205,7 @@ class SelfModelStore:
             self._save()
 
     def _save(self) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(self._data, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        atomic_write_json(self._path, self._data)
 
     def get(self) -> SelfModel:
         unresolved = self._data.get("unresolved_questions", [])

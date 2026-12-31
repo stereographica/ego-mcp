@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import dataclasses
-import json
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from ego_mcp import timezone_utils
+from ego_mcp._json_files import atomic_write_json, load_json_object
 from ego_mcp.types import RelationshipModel
 
 INTERACTION_LOG_MAX = 200
@@ -48,21 +48,10 @@ class RelationshipStore:
         self._load()
 
     def _load(self) -> None:
-        if not self._path.exists():
-            self._data = {}
-            return
-        try:
-            parsed = json.loads(self._path.read_text(encoding="utf-8"))
-            self._data = parsed if isinstance(parsed, dict) else {}
-        except (json.JSONDecodeError, OSError):
-            self._data = {}
+        self._data = load_json_object(self._path) or {}
 
     def _save(self) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(self._data, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        atomic_write_json(self._path, self._data)
 
     @staticmethod
     def _default_model(person_id: str) -> dict[str, Any]:

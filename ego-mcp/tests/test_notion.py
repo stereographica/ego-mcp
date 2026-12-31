@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -1295,3 +1295,56 @@ def test_format_neighborhood_header_shows_requested_depth() -> None:
     )
     text = format_neighborhood(neighborhood)
     assert "depth=3" in text
+
+
+def test_repeated_decay_only_counts_the_time_since_the_last_decay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime(2026, 3, 11, 12, 0, tzinfo=timezone.utc)
+    store = NotionStore(tmp_path / "notions.json")
+    reinforced = (now - timedelta(days=10)).isoformat()
+    store.save(
+        Notion(
+            id="n",
+            label="n",
+            confidence=0.9,
+            created=reinforced,
+            last_reinforced=reinforced,
+        )
+    )
+
+    for _ in range(8):
+        monkeypatch.setattr("ego_mcp.notion.timezone_utils.now", lambda: now)
+        apply_time_decay(store)
+    after_ten_days = store.get_by_id("n")
+    assert after_ten_days is not None
+    assert after_ten_days.confidence == pytest.approx(0.9 * 0.5 ** (10 / 30))
+
+    later = now + timedelta(days=5)
+    monkeypatch.setattr("ego_mcp.notion.timezone_utils.now", lambda: later)
+    apply_time_decay(NotionStore(tmp_path / "notions.json"))
+    reloaded = NotionStore(tmp_path / "notions.json").get_by_id("n")
+    assert reloaded is not None
+    assert reloaded.confidence == pytest.approx(0.9 * 0.5 ** (15 / 30))
+
+
+def test_decay_does_not_recount_the_past_of_notions_saved_by_older_versions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime(2026, 3, 11, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr("ego_mcp.notion.timezone_utils.now", lambda: now)
+    path = tmp_path / "notions.json"
+    old = (now - timedelta(days=60)).isoformat()
+    path.write_text(
+        json.dumps(
+            {"n": {"id": "n", "confidence": 0.4, "created": old, "last_reinforced": old}}
+        ),
+        encoding="utf-8",
+    )
+
+    store = NotionStore(path)
+    apply_time_decay(store)
+
+    kept = store.get_by_id("n")
+    assert kept is not None
+    assert kept.confidence == pytest.approx(0.4)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 import re
 import uuid
@@ -14,6 +13,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ego_mcp import timezone_utils
+from ego_mcp._json_files import atomic_write_json, load_json_object
+from ego_mcp._log_privacy import mark_memory_text, mark_shortened
 from ego_mcp.types import Emotion, Memory, MetaField, Notion
 
 _PLACEHOLDER_NOTION_LABEL = re.compile(r"^untitled\s*\([^)]+\)$", re.IGNORECASE)
@@ -135,22 +136,16 @@ class NotionStore:
         self._load()
 
     def _load(self) -> None:
-        if not self._path.exists():
-            self._data = {}
-            return
-        try:
-            parsed = json.loads(self._path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            self._data = {}
-            return
-        self._data = parsed if isinstance(parsed, dict) else {}
+        self._data = load_json_object(self._path) or {}
+        now = _now_iso()
+        for payload in self._data.values():
+            # Written before last_decayed existed: the stored confidence already
+            # includes past decay, so only time from here on may count.
+            if isinstance(payload, dict):
+                payload.setdefault("last_decayed", now)
 
     def _save(self) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(self._data, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        atomic_write_json(self._path, self._data)
 
     @staticmethod
     def _to_payload(notion: Notion) -> dict[str, Any]:
@@ -176,6 +171,7 @@ class NotionStore:
             tags=list(payload.get("tags", [])),
             created=str(payload.get("created", "")),
             last_reinforced=str(payload.get("last_reinforced", "")),
+            last_decayed=str(payload.get("last_decayed", "")),
             related_notion_ids=list(payload.get("related_notion_ids", [])),
             reinforcement_count=int(payload.get("reinforcement_count", 0)),
             person_id=str(payload.get("person_id", "")),
@@ -430,18 +426,23 @@ def apply_time_decay(
         effective_half_life = (
             conviction_half_life_days if is_conviction(notion) else half_life_days
         )
-        days_since_reinforced = max(
-            0.0, (now - last_reinforced_at).total_seconds() / 86400
-        )
+        # The stored confidence already reflects decay up to last_decayed.
+        last_decayed_at = _parse_iso_datetime(notion.last_decayed)
+        decay_from = max(last_reinforced_at, last_decayed_at or last_reinforced_at)
+        elapsed_days = max(0.0, (now - decay_from).total_seconds() / 86400)
         decayed_confidence = notion.confidence * math.pow(
-            0.5, days_since_reinforced / effective_half_life
+            0.5, elapsed_days / effective_half_life
         )
         if decayed_confidence < prune_threshold:
             if store.delete(notion.id):
                 outcomes.append((notion.id, "pruned"))
             continue
         if decayed_confidence < notion.confidence:
-            updated = store.update(notion.id, confidence=decayed_confidence)
+            updated = store.update(
+                notion.id,
+                confidence=decayed_confidence,
+                last_decayed=now.isoformat(),
+            )
             if updated is not None:
                 outcomes.append((notion.id, "decayed"))
     return outcomes
@@ -831,6 +832,11 @@ class GraphNeighborhood:
     truncated: bool = False
 
 
+def short_label(label: str) -> str:
+    """Label as shown inside an edge reference."""
+    return label[:27] + "..." if len(label) > 30 else label
+
+
 def _notion_to_graph_node(notion: Notion, depth: int) -> GraphNode:
     return GraphNode(
         id=notion.id,
@@ -848,6 +854,7 @@ def _memory_to_graph_node(memory: Memory, depth: int) -> GraphNode:
     content = " ".join(memory.content.split()).strip()
     if len(content) > 80:
         content = content[:77] + "..."
+    mark_memory_text(memory, content)
     return GraphNode(
         id=memory.id,
         node_type="memory",
@@ -1034,8 +1041,7 @@ def format_neighborhood(neighborhood: GraphNeighborhood) -> str:
                     via = ""
                     if edge.source_id != neighborhood.seed_id and edge.source_id in source_labels:
                         src_label = source_labels[edge.source_id]
-                        if len(src_label) > 30:
-                            src_label = src_label[:27] + "..."
+                        src_label = mark_shortened(src_label, short_label(src_label))
                         via = f' (via "{src_label}")'
                     edge_label = f" ({edge.label})" if edge.label else ""
                     lines.append(f"    <- {edge.edge_type}{edge_label}{via}")

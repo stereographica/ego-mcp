@@ -9,11 +9,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ego_mcp import timezone_utils
+from ego_mcp._log_privacy import mark_private_text
 from ego_mcp._memory_serialization import memory_to_chromadb
 from ego_mcp._server_context import _derived_reader, _relationship_store
 from ego_mcp._server_emotion_formatting import (
+    _quote_memory,
     _relative_time,
-    _truncate_for_quote,
 )
 from ego_mcp._server_runtime import (
     get_notion_store,
@@ -499,8 +500,8 @@ async def _handle_consolidate(
         # Before the merge block on purpose: merge asks "is this the same thing",
         # co-retrieval asks "is there a relation" — two different questions (P1 D3).
         coretrieval_lines = [
-            f'- [{first.id}] "{_truncate_for_quote(first.content, 60)}" <-> '
-            f'[{second.id}] "{_truncate_for_quote(second.content, 60)}"'
+            f'- [{first.id}] "{_quote_memory(first, 60)}" <-> '
+            f'[{second.id}] "{_quote_memory(second, 60)}"'
             for first, second, _key in coretrieval_presented
         ]
         base += (
@@ -547,7 +548,7 @@ async def _handle_forget(memory: MemoryStore, args: dict[str, Any]) -> str:
             logger.warning("Workspace memory removal failed: %s", exc)
 
     age = _call_relative_time(deleted.timestamp)
-    snippet = _truncate_for_quote(deleted.content, limit=120)
+    snippet = _quote_memory(deleted, 120)
     data = (
         f"Forgot {deleted.id} [{age}]\n"
         f"{snippet}\n"
@@ -1008,6 +1009,9 @@ async def _handle_get_episode(
             continue
         valid_memory_ids.append(memory_id)
 
+    if memory.private_ids(ep.memory_ids):
+        # A shared episode's summary opens with the text of its memory.
+        mark_private_text(ep.summary)
     lines = [
         f"Episode: {ep.id}",
         f"Summary: {ep.summary}",

@@ -16,6 +16,7 @@ from ego_mcp._memory_scoring import (
 )
 from ego_mcp._memory_serialization import (
     access_log_to_json,
+    is_private_metadata,
     links_to_json,
     memory_from_chromadb,
 )
@@ -565,17 +566,23 @@ async def recall(
         )
         embeddings = embed_results.get("embeddings")
 
-        if embeddings and len(embeddings) > 0:
-            contents = [result.memory.content for result in candidate_pool]
-            store._hopfield.store(embeddings, candidate_ids, contents)
+        # ChromaDB returns a numpy array, whose truth value is an error.
+        if embeddings is not None and len(embeddings) > 0:
+            # get() answers in storage order, not in the order of the ids asked for.
+            embedded_ids = list(embed_results["ids"])
+            content_by_id = {
+                result.memory.id: result.memory.content for result in candidate_pool
+            }
+            contents = [content_by_id[memory_id] for memory_id in embedded_ids]
+            store._hopfield.store(embeddings, embedded_ids, contents)
 
             query_embeddings = store._embedding_fn([context])
-            if query_embeddings and len(query_embeddings) > 0:
+            if query_embeddings is not None and len(query_embeddings) > 0:
                 _, similarities = store._hopfield.retrieve(query_embeddings[0])
 
                 if similarities:
                     hopfield_results = store._hopfield.recall_results(
-                        similarities, k=len(candidate_ids)
+                        similarities, k=len(embedded_ids)
                     )
                     hopfield_scores = {
                         result.memory_id: result.hopfield_score for result in hopfield_results
@@ -765,6 +772,18 @@ async def get_by_id(store: MemoryStore, memory_id: str) -> Memory | None:
     except (KeyError, ValueError, IndexError) as exc:
         logger.warning("Failed to get memory %s: %s", memory_id, exc)
         return None
+
+
+def private_ids(store: MemoryStore, memory_ids: list[str]) -> set[str]:
+    """Return which of ``memory_ids`` belong to private memories."""
+    if not memory_ids:
+        return set()
+    found = store._ensure_connected().get(ids=memory_ids, include=["metadatas"])
+    return {
+        memory_id
+        for memory_id, metadata in zip(found["ids"], found["metadatas"])
+        if is_private_metadata(metadata)
+    }
 
 
 async def delete(store: MemoryStore, memory_id: str) -> Memory | None:

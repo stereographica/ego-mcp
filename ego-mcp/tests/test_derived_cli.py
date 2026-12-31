@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+import ego_mcp.derived._registry  # noqa: F401 - registers the shipped lenses
 from ego_mcp.derived import cli, lenses
 from ego_mcp.derived.cli import (
     EXIT_BAD_ARGS,

@@ -2225,6 +2225,9 @@ class TestForgetToolServerHandlers:
                 return episode
 
         class FakeMemoryStore:
+            def private_ids(self, memory_ids: list[str]) -> set[str]:
+                return set()
+
             async def get_by_id(self, memory_id: str) -> Memory | None:
                 if memory_id == "mem_keep":
                     return Memory(

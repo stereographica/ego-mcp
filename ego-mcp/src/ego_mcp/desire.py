@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 from collections import Counter
 from datetime import datetime
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ego_mcp import timezone_utils
+from ego_mcp._json_files import atomic_write_json, load_json_object
 from ego_mcp.desire_catalog import (
     DEFAULT_EMERGENT,
     DesireCatalog,
@@ -590,42 +590,34 @@ class DesireEngine:
 
     def save_state(self) -> None:
         """Persist state to JSON file."""
-        self._state_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self._state_path, "w", encoding="utf-8") as f:
-            json.dump(self._state, f, ensure_ascii=False, indent=2)
+        atomic_write_json(self._state_path, self._state)
 
     def load_state(self) -> None:
         """Load state from JSON file, or initialize defaults."""
         catalog = self._catalog_for_state()
         defaults = self._default_fixed_state(catalog)
-        if self._state_path.exists():
-            try:
-                with open(self._state_path, encoding="utf-8") as f:
-                    parsed = json.load(f)
-                if isinstance(parsed, dict):
-                    merged = dict(defaults)
-                    for name, raw in parsed.items():
-                        if not isinstance(raw, dict):
-                            continue
-                        canonical_name = self._canonical_desire_name(
-                            name,
-                            is_emergent=bool(raw.get("is_emergent", False)),
-                        )
-                        if bool(raw.get("is_emergent", False)):
-                            merged[canonical_name] = self._merge_state_entry(
-                                merged.get(canonical_name),
-                                dict(raw),
-                            )
-                        elif canonical_name in defaults:
-                            merged[canonical_name] = {
-                                **defaults[canonical_name],
-                                **raw,
-                            }
-                    self._state = merged
-                else:
-                    self._state = defaults
-                return
-            except (json.JSONDecodeError, OSError):
-                pass
-        self._state = defaults
-        self.save_state()
+        parsed = load_json_object(self._state_path)
+        if parsed is None:
+            self._state = defaults
+            self.save_state()
+            return
+
+        merged = dict(defaults)
+        for name, raw in parsed.items():
+            if not isinstance(raw, dict):
+                continue
+            canonical_name = self._canonical_desire_name(
+                name,
+                is_emergent=bool(raw.get("is_emergent", False)),
+            )
+            if bool(raw.get("is_emergent", False)):
+                merged[canonical_name] = self._merge_state_entry(
+                    merged.get(canonical_name),
+                    dict(raw),
+                )
+            elif canonical_name in defaults:
+                merged[canonical_name] = {
+                    **defaults[canonical_name],
+                    **raw,
+                }
+        self._state = merged

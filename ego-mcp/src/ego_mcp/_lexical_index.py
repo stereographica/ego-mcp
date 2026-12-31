@@ -186,5 +186,11 @@ class LexicalIndex:
             ).fetchall()
             return [str(row[0]) for row in rows]
         except Exception as exc:
-            logger.warning("Lexical search failed for query %r: %s", query, exc)
+            # The query can be the text of a private memory, and SQLite quotes parts
+            # of it in its messages.
+            logger.warning(
+                "Lexical search failed for a %d-character query: %s",
+                len(query),
+                type(exc).__name__,
+            )
             return []

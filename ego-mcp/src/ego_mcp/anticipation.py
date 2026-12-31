@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any
 
 from ego_mcp import timezone_utils
+from ego_mcp._log_privacy import mark_memory_text
 from ego_mcp.types import Memory
 
 ANTICIPATION_TAU_DAYS_PER_IMPORTANCE = 7.0
@@ -103,7 +104,7 @@ def format_arrived_anticipation(
     truncate: Callable[[str, int], str],
 ) -> str:
     return (
-        f'That time came: "{truncate(memory.content, 120)}". '
+        f'That time came: "{mark_memory_text(memory, truncate(memory.content, 120))}". '
         "How was it, actually?"
     )
 
@@ -120,7 +121,7 @@ def format_approaching_anticipation(
     delta = target - now
     hours_until = delta.total_seconds() / 3600
     days_until = delta.total_seconds() / 86400
-    quote = truncate(memory.content, 120)
+    quote = mark_memory_text(memory, truncate(memory.content, 120))
     if hours_until <= 24:
         return f'Approaching: "{quote}" (within a day).'
     if hours_until <= 48:

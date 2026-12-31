@@ -16,6 +16,11 @@ from ego_mcp.types import (
 )
 
 
+def is_private_metadata(metadata: dict[str, Any]) -> bool:
+    """Return whether stored metadata marks a memory as private."""
+    return metadata.get("is_private", False) in (True, 1, "1", "true", "True")
+
+
 def memory_to_chromadb(memory: Memory) -> dict[str, Any]:
     """Serialize Memory metadata for ChromaDB persistence."""
     body_state = memory.emotional_trace.body_state
@@ -136,8 +141,7 @@ def memory_from_chromadb(
         except (json.JSONDecodeError, TypeError):
             body_state = None
 
-    private_raw = metadata.get("is_private", False)
-    is_private = private_raw in (True, 1, "1", "true", "True")
+    is_private = is_private_metadata(metadata)
     surfaced_raw = metadata.get("anticipation_surfaced", False)
     anticipation_surfaced = surfaced_raw in (True, 1, "1", "true", "True")
 

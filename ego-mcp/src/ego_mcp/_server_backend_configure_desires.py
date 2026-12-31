@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ego_mcp._json_files import atomic_write_json
 from ego_mcp.desire_catalog import (
     DesireConfigurationError,
     ensure_default_desire_catalog_file,
@@ -236,10 +237,7 @@ def _set_emergent_satisfaction(
 
 
 def _write_payload(path: Path, payload: dict[str, Any]) -> None:
-    path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    atomic_write_json(path, payload)
 
 
 def _write_result(path: Path, success_message: str) -> str:

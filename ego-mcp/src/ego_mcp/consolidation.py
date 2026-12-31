@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Sequence
 
 from ego_mcp import timezone_utils
+from ego_mcp._log_privacy import mark_memory_text
 from ego_mcp._memory_serialization import links_to_json
 from ego_mcp.preciousness import is_protected
 
@@ -338,8 +339,10 @@ class ConsolidationEngine:
                         memory_a_id=memory.id,
                         memory_b_id=result.memory.id,
                         distance=result.distance,
-                        snippet_a=memory.content[:100],
-                        snippet_b=result.memory.content[:100],
+                        snippet_a=mark_memory_text(memory, memory.content[:100]),
+                        snippet_b=mark_memory_text(
+                            result.memory, result.memory.content[:100]
+                        ),
                     )
                 )
                 if len(merge_candidates) >= max_merge_candidates:

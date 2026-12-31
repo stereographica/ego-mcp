@@ -54,7 +54,6 @@ class GeminiEmbeddingProvider:
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/"
             f"models/{self._model}:batchEmbedContents"
-            f"?key={self._api_key}"
         )
         requests = [
             {"model": f"models/{self._model}", "content": {"parts": [{"text": t}]}}
@@ -62,11 +61,18 @@ class GeminiEmbeddingProvider:
         ]
         payload = {"requests": requests}
 
-        response = await self._request_with_retry(url, payload)
+        # A header, never a query parameter: httpx puts the full URL into its INFO
+        # log and into the message of every HTTP error.
+        headers = {"x-goog-api-key": self._api_key}
+        response = await self._request_with_retry(url, payload, headers)
         return [e["values"] for e in response["embeddings"]]
 
     async def _request_with_retry(
-        self, url: str, payload: dict[str, Any], max_retries: int = 3
+        self,
+        url: str,
+        payload: dict[str, Any],
+        headers: dict[str, str],
+        max_retries: int = 3,
     ) -> dict[str, Any]:
         """HTTP POST with exponential backoff on 429."""
         fallback_delays = [1.0, 2.0, 4.0]
@@ -74,7 +80,7 @@ class GeminiEmbeddingProvider:
 
         for attempt in range(max_retries + 1):
             async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(url, json=payload)
+                resp = await client.post(url, json=payload, headers=headers)
             try:
                 resp.raise_for_status()
                 return resp.json()  # type: ignore[no-any-return]

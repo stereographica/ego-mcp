@@ -492,6 +492,10 @@ class MemoryStore:
         """Retrieve a specific memory by ID."""
         return await _memory_queries.get_by_id(self, memory_id)
 
+    def private_ids(self, memory_ids: list[str]) -> set[str]:
+        """Return which of ``memory_ids`` belong to private memories."""
+        return _memory_queries.private_ids(self, memory_ids)
+
     async def delete(self, memory_id: str) -> Memory | None:
         """Delete a memory and clean reverse links from linked targets."""
         return await _memory_queries.delete(self, memory_id)

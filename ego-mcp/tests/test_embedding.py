@@ -48,6 +48,26 @@ class TestGeminiEmbeddingProvider:
 
     @respx.mock
     @pytest.mark.asyncio
+    async def test_api_key_stays_out_of_url_logs_and_errors(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        route = respx.post(
+            url__startswith="https://generativelanguage.googleapis.com/"
+        ).respond(status_code=403)
+        provider = GeminiEmbeddingProvider(api_key="gemini-secret-key")
+
+        with caplog.at_level(1):
+            with pytest.raises(httpx.HTTPStatusError) as excinfo:
+                await provider.embed(["hello"])
+
+        request = route.calls.last.request
+        assert request.headers["x-goog-api-key"] == "gemini-secret-key"
+        assert "HTTP Request" in caplog.text
+        for exposed in (str(request.url), caplog.text, str(excinfo.value)):
+            assert "gemini-secret-key" not in exposed
+
+    @respx.mock
+    @pytest.mark.asyncio
     async def test_single_text(self) -> None:
         route = respx.post(
             url__startswith="https://generativelanguage.googleapis.com/"

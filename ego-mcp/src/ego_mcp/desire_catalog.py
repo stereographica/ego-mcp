@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from ego_mcp._json_files import atomic_write_json
+
 BUILTIN_FIXED_DESIRES: dict[str, dict[str, Any]] = {
     "information_hunger": {
         "satisfaction_hours": 12.0,
@@ -391,8 +393,7 @@ def ensure_default_desire_catalog_file(path: Path) -> None:
     if path.exists():
         return
     payload = default_desire_catalog().model_dump(mode="json", exclude_none=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
+    atomic_write_json(path, payload)
 
 
 def load_desire_catalog(path: Path) -> DesireCatalog:

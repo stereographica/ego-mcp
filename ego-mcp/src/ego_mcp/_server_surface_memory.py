@@ -16,9 +16,9 @@ from ego_mcp._server_context import (
 )
 from ego_mcp._server_emotion_formatting import (
     _format_recall_entry,
+    _quote_memory,
     _recall_scaffold,
     _relative_time,
-    _truncate_for_quote,
 )
 from ego_mcp._server_param_validation import (
     MissingRequiredParameterError,
@@ -258,7 +258,7 @@ async def _handle_remember(
     )
     if mem is None and duplicate_of is not None:
         age = _call_relative_time(duplicate_of.memory.timestamp)
-        snippet = _truncate_for_quote(duplicate_of.memory.content, limit=120)
+        snippet = _quote_memory(duplicate_of.memory, 120)
         data = (
             f"{_REMEMBER_DUPLICATE_PREFIX}\n"
             f"Existing ({duplicate_of.memory.id}, {age}): {snippet}"
@@ -300,7 +300,7 @@ async def _handle_remember(
     all_echoes = [*top_links, *resurfaced]
     for i, echo in enumerate(all_echoes[:2]):
         age = _call_relative_time(echo.memory.timestamp)
-        snippet = _truncate_for_quote(echo.memory.content, limit=70)
+        snippet = _quote_memory(echo.memory, 70)
         if i == 0:
             resonance_lines.append(
                 f"This echoes something from [{age}]: {snippet}"

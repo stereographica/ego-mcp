@@ -7,6 +7,7 @@ Uses Modern Continuous Hopfield Networks (Ramsauer et al., 2020).
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -56,12 +57,12 @@ class ModernHopfieldNetwork:
 
     def store(
         self,
-        embeddings: list[list[float]],
+        embeddings: Sequence[Sequence[float]] | np.ndarray,
         ids: list[str],
         contents: list[str],
     ) -> None:
         """Store embedding patterns for retrieval."""
-        if not embeddings:
+        if len(embeddings) == 0:
             logger.warning("Hopfield: No embeddings provided, skipping store.")
             self._state = None
             return
