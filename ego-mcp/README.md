@@ -270,6 +270,8 @@ References:
 | `GEMINI_API_KEY` | — | Required if provider is `gemini` |
 | `OPENAI_API_KEY` | — | Required if provider is `openai` |
 | `EGO_MCP_DATA_DIR` | `~/.ego-mcp/data` | Data storage directory |
+| `EGO_MCP_LOG_DIR` | `logs/` at the repository root | Directory for `ego-mcp-YYYY-MM-DD.log` (JSONL). Falls back to `~/.ego-mcp/logs` when installed outside a checkout |
+| `EGO_MCP_LOG_BACKUP_COUNT` | `30` | Past daily log files to keep; older ones are deleted. `0` keeps everything |
 | `EGO_MCP_COMPANION_NAME` | `Master` | Name used in scaffolding templates |
 | `EGO_MCP_WORKSPACE_DIR` | — | OpenClaw workspace root for Markdown sync (`memory/YYYY-MM-DD.md`, `MEMORY.md`, `memory/inner-monologue-latest.md`) |
 
@@ -277,13 +279,13 @@ References:
 
 `python -m ego_mcp.derived` reads the memory store and the JSON stores **read-only**, computes secondary information, and writes one JSON file per lens under `${EGO_MCP_DATA_DIR}/derived/` (IDs, numbers and dates only — never memory text). The server reads those files and surfaces them as hints in `wake_up`, `introspect`, `consider_them`, `attune`, `recall` and `consolidate`; missing, expired or corrupt files simply mean no hint that day.
 
-- No API key is needed. Only `EGO_MCP_DATA_DIR` and `EGO_MCP_TIMEZONE` are read; logs go to `EGO_MCP_LOG_DIR` like the server.
+- No API key is needed. Only `EGO_MCP_DATA_DIR` and `EGO_MCP_TIMEZONE` are read; logging uses the same settings as the server.
 - `--list` shows the registered lenses, `--dry-run` computes without writing, `--lens a,b` restricts the run.
 - Deleting `derived/` is always safe; the next run regenerates everything.
 
 ```bash
 # example crontab entry (03:30 daily, aligned with the app timezone)
-30 3 * * * cd /path/to/ego-mcp/ego-mcp && EGO_MCP_DATA_DIR=$HOME/.ego-mcp/data EGO_MCP_TIMEZONE=Asia/Tokyo EGO_MCP_LOG_DIR=/tmp/ego-mcp uv run python -m ego_mcp.derived
+30 3 * * * cd /path/to/ego-mcp/ego-mcp && EGO_MCP_DATA_DIR=$HOME/.ego-mcp/data EGO_MCP_TIMEZONE=Asia/Tokyo uv run python -m ego_mcp.derived
 ```
 
 ## Tool Overview

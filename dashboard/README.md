@@ -31,7 +31,7 @@ docker compose up --build
 - `ingestion_checkpoints` stores inode/offset per file and resumes from the last position after restart
 - `dedupe_key` prevents replayed JSONL rows from being counted twice
 
-`ego-mcp` writes `ego-mcp-YYYY-MM-DD.log` under `EGO_MCP_LOG_DIR` (default: `/tmp`).
+`ego-mcp` writes `ego-mcp-YYYY-MM-DD.log` under `EGO_MCP_LOG_DIR` (default: `logs/` at the repository root).
 The dashboard follows that convention and watches `/host-tmp/ego-mcp-*.log` by default.
 
 Desire rendering uses `${DASHBOARD_EGO_MCP_DATA_DIR}/settings/desires.json` as the source of truth.
