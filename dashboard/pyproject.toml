@@ -5,12 +5,12 @@ description = "Dashboard backend for ego-mcp telemetry"
 requires-python = ">=3.14"
 dependencies = [
   "fastapi>=0.116.0",
-  "pydantic>=2.11.0",
+  "pydantic>=2.14",
   "psycopg[binary]>=3.2.0",
   "redis>=5.2.0",
   "uvicorn>=0.35.0",
   "websockets>=15.0",
-  "chromadb>=0.5.0",
+  "chromadb>=1.5.9",
   "networkx>=3.4.0",
 ]
 
