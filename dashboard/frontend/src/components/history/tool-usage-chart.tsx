@@ -17,7 +17,10 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { shouldShowToolUsageTooltip } from '@/components/history/tool-usage-chart-utils'
+import {
+  buildPhaseSpans,
+  shouldShowToolUsageTooltip,
+} from '@/components/history/tool-usage-chart-utils'
 import { TOOL_CHART_COLORS } from '@/constants'
 import { formatTooltipTimestampLabel } from '@/components/relationships/tooltip-utils'
 import { useTimestampFormatter } from '@/hooks/use-timestamp-formatter'
@@ -38,8 +41,6 @@ const PHASE_COLORS: Record<string, string> = {
   night: 'oklch(0.30 0.08 260 / 0.15)',
 }
 
-type PhaseSpan = { x1: string; x2: string; phase: string }
-
 export const ToolUsageChart = ({
   usage,
   toolSeriesKeys,
@@ -58,24 +59,10 @@ export const ToolUsageChart = ({
     ]),
   )
 
-  const phaseSpans = useMemo<PhaseSpan[]>(() => {
-    if (timeline.length === 0) return []
-    const spans: PhaseSpan[] = []
-    let current = { phase: timeline[0].value, start: timeline[0].ts }
-    for (let i = 1; i < timeline.length; i++) {
-      const pt = timeline[i]
-      if (pt.value !== current.phase) {
-        spans.push({ x1: current.start, x2: pt.ts, phase: current.phase })
-        current = { phase: pt.value, start: pt.ts }
-      }
-    }
-    spans.push({
-      x1: current.start,
-      x2: timeline[timeline.length - 1].ts,
-      phase: current.phase,
-    })
-    return spans
-  }, [timeline])
+  const phaseSpans = useMemo(
+    () => buildPhaseSpans(timeline, usage),
+    [timeline, usage],
+  )
   const visibleKeys = useMemo(
     () => toolSeriesKeys.filter((key) => !hiddenKeys.has(key)),
     [toolSeriesKeys, hiddenKeys],
@@ -147,6 +134,7 @@ export const ToolUsageChart = ({
               <Area
                 key={toolName}
                 type="monotone"
+                isAnimationActive={false}
                 dataKey={toolName}
                 stackId="1"
                 stroke={`var(--color-${toolName})`}

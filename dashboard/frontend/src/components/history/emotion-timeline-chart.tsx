@@ -163,6 +163,7 @@ export const EmotionTimelineChart = ({
             />
             <Line
               type="monotone"
+              isAnimationActive={false}
               dataKey="emotion_level"
               stroke="var(--color-emotion_level)"
               dot={false}

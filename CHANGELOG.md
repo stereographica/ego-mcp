@@ -15,6 +15,10 @@ ego-mcp / dashboard のリリース履歴。
 - ego-mcp: MCP SDK 2.x に移行 — SDK が行わなくなった引数のスキーマ検証と、例外からツールエラーへの変換を ego-mcp 側で行う。クライアントから見たエラーの形は従来どおり
 - dashboard: フロントエンドを vite 8、vitest 5、recharts 3、eslint 10、TypeScript 7 などへ更新。typescript-eslint が TypeScript 7 に未対応のため、型検査とビルドは 7、lint は 6 で動かす。更新後に `npm ci` が必要
 - ego-mcp: 内部構造を整理(応答と保存データは変わらない)— サーバの状態を `ServerRuntime` にまとめ、使われていないコードを削除し、長い処理を分割。応答に添える行の生成に失敗したときは、黙って省かずログに警告を残す
+- dashboard: Memory タブのグラフを Canvas 描画に変更し、配置計算を Web Worker に移動 — ノードごとの DOM 要素がなくなり、数千件でも表示と操作が止まらない。全体表示では接続の多いノードだけに名前を付け、拡大すると各ノードに表示する。Hierarchical / Radial はノード数に応じて行と輪を広げる
+- dashboard: 期間の指定に応じて集計の刻みを広げる(1 分〜1 日以上、1 系列あたり最大約 720 点)— 従来は最大 5 分で固定だった。感情・time phase・surface timeline・trust / shared episodes の履歴も、720 件を超えると同じ刻みに間引く
+- dashboard: History タブの更新間隔を期間に応じて 2 秒 / 10 秒 / 60 秒に変更し、前回の取得が終わるまで次を始めない
+- dashboard: Memory API を高速化 — 記憶の詳細は対象の 1 件だけを読み、subgraph / path では全体の指標を計算しない。大きなグラフでは betweenness の標本数を減らす
 
 ### Removed
 - ego-mcp: Python 3.14 で古い ChromaDB を読み込むための互換処理(Pydantic / `typing.ByteString`)を削除 — ChromaDB 1.5.9 では不要
@@ -26,6 +30,8 @@ ego-mcp / dashboard のリリース履歴。
 - ego-mcp: private な記憶の本文、検索文、それらに由来する notion ラベルをログに出さない
 
 ### Fixed
+- dashboard: ログが 300 件を超えると、期間内の新しい方ではなく古い方の 300 件を返していた問題を修正(PostgreSQL 使用時)
+- dashboard: ツール使用履歴の背景帯(time phase)が表示されない問題、Memory グラフの右クリックメニューの位置がずれる問題、検索していないときも全ノードが強調される問題を修正
 - dashboard: Relationships の期間を切り替えたとき、遅れて届いた古い期間の応答で表示が上書きされる問題を修正
 - ego-mcp: 壊れた JSON を空データとして上書きしていた問題を修正 — 書き込みを原子的にし、読めないファイルは `*.corrupt-<日時>-<id>` として退避する。migration も壊れたファイルで停止しない
 - ego-mcp: Hopfield 想起が実際の ChromaDB では常に失敗していた問題、notion の減衰が consolidate のたびに重ねて適用されていた問題、stdout への出力が MCP の通信に混ざる問題を修正

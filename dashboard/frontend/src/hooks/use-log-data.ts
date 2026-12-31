@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { fetchLogs } from '@/api'
+import { startPolling } from '@/hooks/polling'
 import type { DateRange, LogPoint, TimeRangePreset } from '@/types'
 
 const PRESET_MINUTES: Record<Exclude<TimeRangePreset, 'custom'>, number> = {
@@ -46,11 +47,10 @@ export const useLogData = (
         setLogs(data)
       }
     }
-    void loadLogs()
-    const timer = setInterval(loadLogs, 2000)
+    const stopPolling = startPolling(loadLogs, 2000)
     return () => {
       disposed = true
-      clearInterval(timer)
+      stopPolling()
     }
   }, [enabled, preset, logLevel, searchFilter])
 

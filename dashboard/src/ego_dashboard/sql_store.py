@@ -10,6 +10,13 @@ from redis import Redis
 
 from ego_dashboard.constants import DESIRE_TELEMETRY_TOOL_NAMES, DESIRE_TERMINAL_EVENT_TYPES
 from ego_dashboard.desire_catalog import DesireCatalog, default_desire_catalog
+from ego_dashboard.downsample import (
+    EPOCH,
+    MAX_CHART_POINTS,
+    bucket_floor,
+    resolve_bucket,
+    thin_to_latest,
+)
 from ego_dashboard.models import DashboardEvent, LogEvent
 from ego_dashboard.telemetry_identity import dashboard_event_dedupe_key, log_event_dedupe_key
 
@@ -70,12 +77,11 @@ def _dense_usage_rows(
     rows: list[tuple[datetime, str, int]],
     start: datetime,
     end: datetime,
-    bucket: str,
+    bucket_delta: timedelta,
 ) -> list[dict[str, object]]:
     if not rows:
         return []
 
-    bucket_delta = _bucket_to_timedelta(bucket)
     tool_names = sorted({tool_name for _, tool_name, _ in rows})
     by_ts: dict[str, dict[str, object]] = {}
     for bucket_ts, tool_name, count in rows:
@@ -87,8 +93,8 @@ def _dense_usage_rows(
             by_ts[key] = row
         row[tool_name] = int(count)
 
-    first_bucket = _bucket_floor(start, bucket_delta)
-    last_bucket = _bucket_floor(end, bucket_delta)
+    first_bucket = bucket_floor(start, bucket_delta)
+    last_bucket = bucket_floor(end, bucket_delta)
     cursor = first_bucket
     dense_rows: list[dict[str, object]] = []
     while cursor <= last_bucket:
@@ -100,6 +106,15 @@ def _dense_usage_rows(
         dense_rows.append(row)
         cursor += bucket_delta
     return dense_rows
+
+
+def _thinned_history[N: (int, float)](
+    points: list[tuple[datetime, N]], start: datetime, end: datetime
+) -> list[dict[str, object]]:
+    return [
+        {"ts": ts.isoformat(), "value": value}
+        for ts, value in thin_to_latest(points, start, end, ts=lambda point: point[0])
+    ]
 
 
 class SqlTelemetryStore:
@@ -357,12 +372,12 @@ class SqlTelemetryStore:
             conn.commit()
 
     def tool_usage(self, start: datetime, end: datetime, bucket: str) -> list[dict[str, object]]:
-        bucket_size = _bucket_to_sql(bucket)
+        bucket_size = resolve_bucket(bucket, start, end)
         with psycopg.connect(self._db_url) as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    SELECT time_bucket(%s::interval, ts) AS b,
+                    SELECT time_bucket(%s::interval, ts, %s::timestamptz) AS b,
                            fields ->> 'tool_name' AS tool_name,
                            count(*)
                     FROM log_events
@@ -372,7 +387,7 @@ class SqlTelemetryStore:
                     GROUP BY b, tool_name
                     ORDER BY b ASC
                     """,
-                    (bucket_size, start, end),
+                    (bucket_size, EPOCH, start, end),
                 )
                 rows = cur.fetchall()
                 if rows:
@@ -381,18 +396,18 @@ class SqlTelemetryStore:
                         for bucket_ts, tool_name, count in rows
                         if isinstance(bucket_ts, datetime) and isinstance(tool_name, str)
                     ]
-                    return _dense_usage_rows(log_rows, start, end, bucket)
+                    return _dense_usage_rows(log_rows, start, end, bucket_size)
 
                 cur.execute(
                     """
-                    SELECT time_bucket(%s::interval, ts) AS b, tool_name, count(*)
+                    SELECT time_bucket(%s::interval, ts, %s::timestamptz) AS b, tool_name, count(*)
                     FROM tool_events
                     WHERE ts >= %s AND ts <= %s
                       AND event_type IN ('tool_call_completed', 'tool_call_failed')
                     GROUP BY b, tool_name
                     ORDER BY b ASC
                     """,
-                    (bucket_size, start, end),
+                    (bucket_size, EPOCH, start, end),
                 )
                 fallback_rows = cur.fetchall()
         typed_rows = [
@@ -400,24 +415,24 @@ class SqlTelemetryStore:
             for bucket_ts, tool_name, count in fallback_rows
             if isinstance(bucket_ts, datetime) and isinstance(tool_name, str)
         ]
-        return _dense_usage_rows(typed_rows, start, end, bucket)
+        return _dense_usage_rows(typed_rows, start, end, bucket_size)
 
     def metric_history(
         self, key: str, start: datetime, end: datetime, bucket: str
     ) -> list[dict[str, object]]:
-        bucket_size = _bucket_to_sql(bucket)
+        bucket_size = resolve_bucket(bucket, start, end)
         with psycopg.connect(self._db_url) as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    SELECT time_bucket(%s::interval, ts) AS b,
+                    SELECT time_bucket(%s::interval, ts, %s::timestamptz) AS b,
                            avg((numeric_metrics ->> %s)::double precision)
                     FROM tool_events
                     WHERE ts >= %s AND ts <= %s AND numeric_metrics ? %s
                     GROUP BY b
                     ORDER BY b ASC
                     """,
-                    (bucket_size, key, start, end, key),
+                    (bucket_size, EPOCH, key, start, end, key),
                 )
                 rows = cur.fetchall()
         return [
@@ -429,25 +444,21 @@ class SqlTelemetryStore:
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    SELECT numeric_metrics
+                    SELECT DISTINCT jsonb_object_keys(numeric_metrics)
                     FROM tool_events
                     WHERE ts >= %s AND ts <= %s
                       AND tool_name = ANY(%s)
                       AND event_type = ANY(%s)
-                    ORDER BY ts ASC
                     """,
                     (start, end, _desire_tool_names_param(), list(DESIRE_TERMINAL_EVENT_TYPES)),
                 )
                 rows = cur.fetchall()
 
-        keys: set[str] = set()
-        for (numeric_metrics,) in rows:
-            if not isinstance(numeric_metrics, dict):
-                continue
-            for key in numeric_metrics:
-                if isinstance(key, str) and self._desire_catalog.is_visible_desire_metric(key):
-                    keys.add(key)
-        return sorted(keys)
+        return sorted(
+            key
+            for (key,) in rows
+            if isinstance(key, str) and self._desire_catalog.is_visible_desire_metric(key)
+        )
 
     def notion_history(
         self, notion_id: str, start: datetime, end: datetime, bucket: str
@@ -487,7 +498,7 @@ class SqlTelemetryStore:
                 rows = cur.fetchall()
 
         grouped: dict[str, list[float]] = defaultdict(list)
-        bucket_delta = _bucket_to_timedelta(bucket)
+        bucket_delta = resolve_bucket(bucket, start, end)
         for row in rows:
             if not isinstance(row, tuple) or len(row) < 2:
                 continue
@@ -545,7 +556,7 @@ class SqlTelemetryStore:
                 )
             if confidence is None:
                 continue
-            bucket_ts = _bucket_floor(ts, bucket_delta)
+            bucket_ts = bucket_floor(ts, bucket_delta)
             grouped[bucket_ts.isoformat()].append(confidence)
 
         return [
@@ -563,10 +574,25 @@ class SqlTelemetryStore:
                     FROM tool_events
                     WHERE ts >= %s AND ts <= %s AND string_metrics ? %s
                     ORDER BY ts ASC
+                    LIMIT %s
                     """,
-                    (key, start, end, key),
+                    (key, start, end, key, MAX_CHART_POINTS + 1),
                 )
                 rows = cur.fetchall()
+                if len(rows) > MAX_CHART_POINTS:
+                    # Too many to plot: keep the most frequent value per bucket.
+                    cur.execute(
+                        """
+                        SELECT time_bucket(%s::interval, ts, %s::timestamptz) AS b,
+                               mode() WITHIN GROUP (ORDER BY string_metrics ->> %s)
+                        FROM tool_events
+                        WHERE ts >= %s AND ts <= %s AND string_metrics ? %s
+                        GROUP BY b
+                        ORDER BY b ASC
+                        """,
+                        (resolve_bucket("1m", start, end), EPOCH, key, start, end, key),
+                    )
+                    rows = cur.fetchall()
         return [
             {"ts": ts.isoformat(), "value": value} for ts, value in rows if isinstance(value, str)
         ]
@@ -574,12 +600,12 @@ class SqlTelemetryStore:
     def string_heatmap(
         self, key: str, start: datetime, end: datetime, bucket: str
     ) -> list[dict[str, object]]:
-        bucket_size = _bucket_to_sql(bucket)
+        bucket_size = resolve_bucket(bucket, start, end)
         with psycopg.connect(self._db_url) as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    SELECT time_bucket(%s::interval, ts) AS b,
+                    SELECT time_bucket(%s::interval, ts, %s::timestamptz) AS b,
                            string_metrics ->> %s AS value,
                            count(*)
                     FROM tool_events
@@ -587,7 +613,7 @@ class SqlTelemetryStore:
                     GROUP BY b, value
                     ORDER BY b ASC
                     """,
-                    (bucket_size, key, start, end, key),
+                    (bucket_size, EPOCH, key, start, end, key),
                 )
                 rows = cur.fetchall()
         grouped: dict[str, dict[str, int]] = defaultdict(dict)
@@ -625,7 +651,7 @@ class SqlTelemetryStore:
                     SELECT ts, level, logger, message, private, fields
                     FROM log_events
                     WHERE {" AND ".join(where_clauses)}
-                    ORDER BY ts ASC
+                    ORDER BY ts DESC
                     LIMIT 300
                     """,
                     tuple(params),
@@ -640,7 +666,7 @@ class SqlTelemetryStore:
                 "private": bool(private),
                 "fields": fields if isinstance(fields, dict) else {},
             }
-            for ts, lvl, logger, msg, private, fields in rows
+            for ts, lvl, logger, msg, private, fields in reversed(rows)
         ]
 
     def anomaly_alerts(
@@ -900,7 +926,7 @@ class SqlTelemetryStore:
                     (start, end),
                 )
                 rows = cur.fetchall()
-        result: list[dict[str, str]] = []
+        result: list[tuple[datetime, str, str]] = []
         for ts, string_metrics in rows:
             if not isinstance(ts, datetime) or not isinstance(string_metrics, dict):
                 continue
@@ -919,20 +945,19 @@ class SqlTelemetryStore:
                     continue
                 for pid in pids:
                     if isinstance(pid, str) and pid:
-                        result.append(
-                            {
-                                "ts": ts.isoformat(),
-                                "person_id": pid,
-                                "surface_type": surface_type,
-                            }
-                        )
-        return result
+                        result.append((ts, pid, surface_type))
+        return [
+            {"ts": ts.isoformat(), "person_id": pid, "surface_type": surface_type}
+            for ts, pid, surface_type in thin_to_latest(
+                result, start, end, ts=lambda point: point[0], series=lambda point: point[1:]
+            )
+        ]
 
     def relationship_detail(
         self, person_id: str, start: datetime, end: datetime
     ) -> dict[str, object]:
-        trust_history: list[dict[str, object]] = []
-        shared_episodes_history: list[dict[str, object]] = []
+        trust_history: list[tuple[datetime, float]] = []
+        shared_episodes_history: list[tuple[datetime, int]] = []
         resonant_count = 0
         involuntary_count = 0
 
@@ -943,13 +968,14 @@ class SqlTelemetryStore:
                     SELECT ts, numeric_metrics, string_metrics
                     FROM tool_events
                     WHERE ts >= %s AND ts <= %s
+                      AND string_metrics ->> 'person_id' = %s
                       AND (
                         numeric_metrics ? 'trust_level'
                         OR numeric_metrics ? 'shared_episodes_count'
                       )
                     ORDER BY ts ASC
                     """,
-                    (start, end),
+                    (start, end, person_id),
                 )
                 rows = cur.fetchall()
                 for ts, numeric_metrics, string_metrics in rows:
@@ -965,13 +991,11 @@ class SqlTelemetryStore:
                     if "trust_level" in numeric_metrics:
                         val = numeric_metrics["trust_level"]
                         if isinstance(val, (int, float)) and not isinstance(val, bool):
-                            trust_history.append({"ts": ts.isoformat(), "value": float(val)})
+                            trust_history.append((ts, float(val)))
                     if "shared_episodes_count" in numeric_metrics:
                         val = numeric_metrics["shared_episodes_count"]
                         if isinstance(val, (int, float)) and not isinstance(val, bool):
-                            shared_episodes_history.append(
-                                {"ts": ts.isoformat(), "value": int(val)}
-                            )
+                            shared_episodes_history.append((ts, int(val)))
 
         with psycopg.connect(self._db_url) as conn:
             with conn.cursor() as cur:
@@ -1014,30 +1038,11 @@ class SqlTelemetryStore:
 
         return {
             "person_id": person_id,
-            "trust_history": trust_history,
-            "shared_episodes_history": shared_episodes_history,
+            "trust_history": _thinned_history(trust_history, start, end),
+            "shared_episodes_history": _thinned_history(shared_episodes_history, start, end),
             "surface_counts": {
                 "resonant": resonant_count,
                 "involuntary": involuntary_count,
                 "total": resonant_count + involuntary_count,
             },
         }
-
-
-def _bucket_to_sql(bucket: str) -> str:
-    mapping = {"1m": "1 minute", "5m": "5 minute", "15m": "15 minute"}
-    return mapping.get(bucket, "1 minute")
-
-
-def _bucket_to_timedelta(bucket: str) -> timedelta:
-    mapping = {"1m": timedelta(minutes=1), "5m": timedelta(minutes=5), "15m": timedelta(minutes=15)}
-    return mapping.get(bucket, timedelta(minutes=1))
-
-
-def _bucket_floor(value: datetime, delta: timedelta) -> datetime:
-    aware = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-    epoch = datetime(1970, 1, 1, tzinfo=UTC)
-    step = int(delta.total_seconds())
-    elapsed = int((aware.astimezone(UTC) - epoch).total_seconds())
-    floored = elapsed - (elapsed % step)
-    return epoch + timedelta(seconds=floored)

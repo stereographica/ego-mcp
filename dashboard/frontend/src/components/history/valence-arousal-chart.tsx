@@ -96,6 +96,7 @@ export const ValenceArousalChart = ({
             />
             <Line
               type="monotone"
+              isAnimationActive={false}
               dataKey="valence"
               stroke="var(--color-valence)"
               dot={false}
@@ -104,6 +105,7 @@ export const ValenceArousalChart = ({
             />
             <Line
               type="monotone"
+              isAnimationActive={false}
               dataKey="arousal"
               stroke="var(--color-arousal)"
               dot={false}

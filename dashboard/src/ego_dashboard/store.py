@@ -2,15 +2,19 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 
 from ego_dashboard.constants import DESIRE_TELEMETRY_TOOL_NAMES, DESIRE_TERMINAL_EVENT_TYPES
 from ego_dashboard.desire_catalog import DesireCatalog, default_desire_catalog
+from ego_dashboard.downsample import (
+    MAX_CHART_POINTS,
+    bucket_floor,
+    resolve_bucket,
+    thin_to_latest,
+)
 from ego_dashboard.models import DashboardEvent, LogEvent
 from ego_dashboard.telemetry_identity import dashboard_event_dedupe_key, log_event_dedupe_key
-
-_BUCKETS = {"1m": timedelta(minutes=1), "5m": timedelta(minutes=5), "15m": timedelta(minutes=15)}
 
 
 class TelemetryStore:
@@ -47,9 +51,6 @@ class TelemetryStore:
 
     def save_checkpoint(self, path: str, inode: int, offset: int) -> None:
         self._checkpoints[path] = (inode, offset)
-
-    def _bucket_delta(self, bucket: str) -> timedelta:
-        return _BUCKETS.get(bucket, timedelta(minutes=1))
 
     def _filtered(self, start: datetime, end: datetime) -> list[DashboardEvent]:
         return [item for item in self._events if start <= item.ts <= end]
@@ -99,63 +100,46 @@ class TelemetryStore:
                 return desire_metrics
         return {}
 
+    @staticmethod
+    def _bucketed[T](
+        items: list[T],
+        ts: Callable[[T], datetime],
+        start: datetime,
+        end: datetime,
+        bucket: str,
+    ) -> list[tuple[datetime, list[T]]]:
+        """Group items into every bucket of the range, empty ones included."""
+        width = resolve_bucket(bucket, start, end)
+        groups: dict[datetime, list[T]] = {}
+        cursor = bucket_floor(start, width)
+        while cursor <= end:
+            groups[cursor] = []
+            cursor += width
+        for item in items:
+            groups[bucket_floor(ts(item), width)].append(item)
+        return list(groups.items())
+
     def _bucket_events(
         self, events: list[DashboardEvent], start: datetime, end: datetime, bucket: str
     ) -> list[tuple[datetime, list[DashboardEvent]]]:
-        delta = self._bucket_delta(bucket)
-        rows: list[tuple[datetime, list[DashboardEvent]]] = []
-        cursor = start
-        while cursor < end:
-            bucket_end = cursor + delta
-            grouped = [ev for ev in events if cursor <= ev.ts < bucket_end]
-            rows.append((cursor, grouped))
-            cursor = bucket_end
-        return rows
+        return self._bucketed(events, lambda event: event.ts, start, end, bucket)
 
     def tool_usage(self, start: datetime, end: datetime, bucket: str) -> list[dict[str, object]]:
-        invocations = [
-            log
+        calls = [
+            (log.ts, tool_name)
             for log in self._logs
             if start <= log.ts <= end
             and log.message == "Tool invocation"
-            and self._invocation_tool_name(log) is not None
+            and (tool_name := self._invocation_tool_name(log)) is not None
         ]
-        if invocations:
-            tool_names = sorted(
-                {
-                    tool_name
-                    for log in invocations
-                    if (tool_name := self._invocation_tool_name(log)) is not None
-                }
-            )
-            log_usage_rows: list[dict[str, object]] = []
-            delta = self._bucket_delta(bucket)
-            cursor = start
-            while cursor < end:
-                bucket_end = cursor + delta
-                log_counts: Counter[str] = Counter(
-                    tool_name
-                    for log in invocations
-                    if cursor <= log.ts < bucket_end
-                    if (tool_name := self._invocation_tool_name(log)) is not None
-                )
-                row: dict[str, object] = {"ts": cursor.isoformat()}
-                for tool_name in tool_names:
-                    row[tool_name] = int(log_counts.get(tool_name, 0))
-                log_usage_rows.append(row)
-                cursor = bucket_end
-            return log_usage_rows
-
-        events = self._terminal_events(start, end)
-        tool_names = sorted({ev.tool_name for ev in events})
-        event_usage_rows: list[dict[str, object]] = []
-        for at, grouped in self._bucket_events(events, start, end, bucket):
-            event_counts: dict[str, int] = Counter(ev.tool_name for ev in grouped)
-            row = {"ts": at.isoformat()}
-            for tool_name in tool_names:
-                row[tool_name] = int(event_counts.get(tool_name, 0))
-            event_usage_rows.append(row)
-        return event_usage_rows
+        if not calls:
+            calls = [(event.ts, event.tool_name) for event in self._terminal_events(start, end)]
+        tool_names = sorted({tool_name for _, tool_name in calls})
+        rows: list[dict[str, object]] = []
+        for at, grouped in self._bucketed(calls, lambda call: call[0], start, end, bucket):
+            counts = Counter(tool_name for _, tool_name in grouped)
+            rows.append({"ts": at.isoformat(), **{name: counts[name] for name in tool_names}})
+        return rows
 
     def metric_history(
         self, key: str, start: datetime, end: datetime, bucket: str
@@ -169,13 +153,17 @@ class TelemetryStore:
         return rows
 
     def string_timeline(self, key: str, start: datetime, end: datetime) -> list[dict[str, str]]:
-        events = self._filtered(start, end)
-        points = [
-            {"ts": ev.ts.isoformat(), "value": ev.string_metrics[key]}
-            for ev in events
-            if key in ev.string_metrics
-        ]
-        return points
+        events = [event for event in self._filtered(start, end) if key in event.string_metrics]
+        if len(events) <= MAX_CHART_POINTS:
+            return [{"ts": ev.ts.isoformat(), "value": ev.string_metrics[key]} for ev in events]
+        # Too many to plot: keep the most frequent value per bucket.
+        rows: list[dict[str, str]] = []
+        for at, grouped in self._bucket_events(events, start, end, "1m"):
+            if grouped:
+                counts = Counter(ev.string_metrics[key] for ev in grouped)
+                value = min(counts, key=lambda candidate: (-counts[candidate], candidate))
+                rows.append({"ts": at.isoformat(), "value": value})
+        return rows
 
     def string_heatmap(
         self, key: str, start: datetime, end: datetime, bucket: str
@@ -475,7 +463,7 @@ class TelemetryStore:
 
     def surface_timeline(self, start: datetime, end: datetime) -> list[dict[str, str]]:
         events = self._filtered(start, end)
-        points: list[dict[str, str]] = []
+        points: list[tuple[datetime, str, str]] = []
         for event in events:
             for key, surface_type in [
                 ("resonant_person_ids", "resonant"),
@@ -484,14 +472,17 @@ class TelemetryStore:
                 raw = event.string_metrics.get(key)
                 person_ids = self._parse_person_ids(raw)
                 for pid in person_ids:
-                    points.append(
-                        {
-                            "ts": event.ts.isoformat(),
-                            "person_id": pid,
-                            "surface_type": surface_type,
-                        }
-                    )
-        return points
+                    points.append((event.ts, pid, surface_type))
+        return [
+            {"ts": ts.isoformat(), "person_id": pid, "surface_type": surface_type}
+            for ts, pid, surface_type in thin_to_latest(
+                points, start, end, ts=lambda point: point[0], series=lambda point: point[1:]
+            )
+        ]
+
+    @staticmethod
+    def _point_ts(point: dict[str, object]) -> datetime:
+        return datetime.fromisoformat(str(point["ts"]))
 
     def relationship_detail(
         self, person_id: str, start: datetime, end: datetime
@@ -531,8 +522,10 @@ class TelemetryStore:
 
         return {
             "person_id": person_id,
-            "trust_history": trust_history,
-            "shared_episodes_history": shared_episodes_history,
+            "trust_history": thin_to_latest(trust_history, start, end, ts=self._point_ts),
+            "shared_episodes_history": thin_to_latest(
+                shared_episodes_history, start, end, ts=self._point_ts
+            ),
             "surface_counts": {
                 "resonant": resonant_count,
                 "involuntary": involuntary_count,

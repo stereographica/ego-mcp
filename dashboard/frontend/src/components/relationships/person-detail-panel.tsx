@@ -120,6 +120,7 @@ export const PersonDetailPanel = ({
                   />
                   <Area
                     type="monotone"
+                    isAnimationActive={false}
                     dataKey="trust"
                     stroke={trustConfig.trust.color}
                     fill={trustConfig.trust.color}
@@ -159,6 +160,7 @@ export const PersonDetailPanel = ({
                   />
                   <Area
                     type="monotone"
+                    isAnimationActive={false}
                     dataKey="episodes"
                     stroke={episodeConfig.episodes.color}
                     fill={episodeConfig.episodes.color}

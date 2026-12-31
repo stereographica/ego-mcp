@@ -23,6 +23,8 @@ from ego_dashboard.sql_store import SqlTelemetryStore
 from ego_dashboard.store import TelemetryStore
 
 _MEMORY_NETWORK_BATCH_SIZE = 512
+# Betweenness costs one graph traversal per sampled node.
+_BETWEENNESS_VISIT_BUDGET = 500_000
 logger = logging.getLogger(__name__)
 
 
@@ -312,7 +314,45 @@ def _load_notion_rows(settings: DashboardSettings) -> list[dict[str, object]]:
     return rows
 
 
-def _load_memory_rows(settings: DashboardSettings) -> list[dict[str, object]]:
+def _memory_row(memory_id: str, document: object, metadata: dict[str, object]) -> dict[str, object]:
+    linked_ids = _load_link_metadata(metadata.get("linked_ids"))
+    max_confidence = max((link["confidence"] for link in linked_ids), default=0.0)
+    access_count = _coerce_int(metadata.get("access_count"), 0)
+    category = metadata.get("category")
+    return {
+        "id": memory_id,
+        "content": document if isinstance(document, str) else "",
+        "label": _memory_label(document, metadata),
+        "content_preview": _memory_content_preview(document, metadata),
+        "category": (str(category) if isinstance(category, str) and category else "daily"),
+        "timestamp": (
+            str(metadata.get("timestamp")) if isinstance(metadata.get("timestamp"), str) else ""
+        ),
+        "decay": _calculate_memory_decay(
+            metadata.get("timestamp"),
+            link_confidence_max=max_confidence,
+            access_count=access_count,
+        ),
+        "access_count": access_count,
+        "importance": max(1, min(5, _coerce_int(metadata.get("importance"), 3))),
+        "tags": _coerce_tags(metadata.get("tags")),
+        "is_private": _coerce_bool(metadata.get("is_private")),
+        "last_accessed": (
+            str(metadata.get("last_accessed"))
+            if isinstance(metadata.get("last_accessed"), str)
+            else ""
+        ),
+        "emotional_valence": _coerce_float(metadata.get("valence"), 0.0),
+        "emotional_arousal": _clamp_float(metadata.get("arousal"), 0.5),
+        "emotional_intensity": _clamp_float(metadata.get("intensity"), 0.5),
+        "linked_ids": linked_ids,
+    }
+
+
+def _load_memory_rows(
+    settings: DashboardSettings, memory_id: str | None = None
+) -> list[dict[str, object]]:
+    """Load every memory, or only ``memory_id`` when it is given."""
     if not settings.ego_mcp_data_dir:
         return []
 
@@ -330,6 +370,7 @@ def _load_memory_rows(settings: DashboardSettings) -> list[dict[str, object]]:
         offset = 0
         while True:
             batch = collection.get(
+                ids=None if memory_id is None else [memory_id],
                 limit=_MEMORY_NETWORK_BATCH_SIZE,
                 offset=offset,
                 include=["documents", "metadatas"],
@@ -343,51 +384,14 @@ def _load_memory_rows(settings: DashboardSettings) -> list[dict[str, object]]:
 
             document_rows = documents if isinstance(documents, list) else []
             metadata_rows = metadatas if isinstance(metadatas, list) else []
-            for index, memory_id in enumerate(ids):
-                if not isinstance(memory_id, str):
+            for index, row_id in enumerate(ids):
+                if not isinstance(row_id, str):
                     continue
                 document = document_rows[index] if index < len(document_rows) else None
                 metadata = metadata_rows[index] if index < len(metadata_rows) else {}
                 if not isinstance(metadata, dict):
                     continue
-                linked_ids = _load_link_metadata(metadata.get("linked_ids"))
-                max_confidence = max((link["confidence"] for link in linked_ids), default=0.0)
-                access_count = _coerce_int(metadata.get("access_count"), 0)
-                category = metadata.get("category")
-                rows.append(
-                    {
-                        "id": memory_id,
-                        "content": document if isinstance(document, str) else "",
-                        "label": _memory_label(document, metadata),
-                        "content_preview": _memory_content_preview(document, metadata),
-                        "category": (
-                            str(category) if isinstance(category, str) and category else "daily"
-                        ),
-                        "timestamp": (
-                            str(metadata.get("timestamp"))
-                            if isinstance(metadata.get("timestamp"), str)
-                            else ""
-                        ),
-                        "decay": _calculate_memory_decay(
-                            metadata.get("timestamp"),
-                            link_confidence_max=max_confidence,
-                            access_count=access_count,
-                        ),
-                        "access_count": access_count,
-                        "importance": max(1, min(5, _coerce_int(metadata.get("importance"), 3))),
-                        "tags": _coerce_tags(metadata.get("tags")),
-                        "is_private": _coerce_bool(metadata.get("is_private")),
-                        "last_accessed": (
-                            str(metadata.get("last_accessed"))
-                            if isinstance(metadata.get("last_accessed"), str)
-                            else ""
-                        ),
-                        "emotional_valence": _coerce_float(metadata.get("valence"), 0.0),
-                        "emotional_arousal": _clamp_float(metadata.get("arousal"), 0.5),
-                        "emotional_intensity": _clamp_float(metadata.get("intensity"), 0.5),
-                        "linked_ids": linked_ids,
-                    }
-                )
+                rows.append(_memory_row(row_id, document, metadata))
 
             if len(ids) < _MEMORY_NETWORK_BATCH_SIZE:
                 break
@@ -529,7 +533,9 @@ def _compute_graph_metrics(graph: nx.Graph[Any]) -> dict[str, dict[str, int] | d
     if graph.number_of_nodes() <= 500:
         betweenness_raw = nx.betweenness_centrality(graph, normalized=True)
     else:
-        betweenness_raw = nx.betweenness_centrality(graph, k=100, normalized=True)
+        size = graph.number_of_nodes() + graph.number_of_edges()
+        samples = max(10, min(100, _BETWEENNESS_VISIT_BUDGET // size))
+        betweenness_raw = nx.betweenness_centrality(graph, k=samples, normalized=True)
     betweenness = {str(node_id): float(value) for node_id, value in betweenness_raw.items()}
     return {"degree": degree, "betweenness": betweenness}
 
@@ -583,17 +589,24 @@ def _build_memory_network_stats(
     }
 
 
-def _build_memory_network(
+def _build_edges_and_graph(
     memory_rows: list[dict[str, object]],
     notion_rows: list[dict[str, object]],
-) -> dict[str, object]:
+) -> tuple[list[dict[str, object]], nx.Graph[str]]:
     node_ids = {
         str(row["id"])
         for row in [*memory_rows, *notion_rows]
         if isinstance(row.get("id"), str) and row.get("id")
     }
     edges = _build_network_edges(memory_rows, notion_rows, node_ids)
-    graph = _build_graph(node_ids, edges)
+    return edges, _build_graph(node_ids, edges)
+
+
+def _build_memory_network(
+    memory_rows: list[dict[str, object]],
+    notion_rows: list[dict[str, object]],
+) -> dict[str, object]:
+    edges, graph = _build_edges_and_graph(memory_rows, notion_rows)
     metrics = _compute_graph_metrics(graph)
     degree = cast(dict[str, int], metrics["degree"])
     betweenness = cast(dict[str, float], metrics["betweenness"])
@@ -673,10 +686,7 @@ def _load_memory_network(settings: DashboardSettings) -> dict[str, object]:
 
 
 def _load_memory_detail(settings: DashboardSettings, memory_id: str) -> dict[str, object] | None:
-    memory = next(
-        (row for row in _load_memory_rows(settings) if str(row.get("id", "")) == memory_id),
-        None,
-    )
+    memory = next(iter(_load_memory_rows(settings, memory_id)), None)
     if memory is None:
         return None
 
@@ -941,17 +951,7 @@ def create_app(
     ) -> dict[str, object]:
         memory_rows = _load_memory_rows(app_settings)
         notion_rows = _load_notion_rows(app_settings)
-        full_network = _build_memory_network(memory_rows, notion_rows)
-        full_nodes = cast(list[dict[str, object]], full_network["nodes"])
-        full_edges = cast(list[dict[str, object]], full_network["edges"])
-        full_graph = _build_graph(
-            {
-                str(node["id"])
-                for node in full_nodes
-                if isinstance(node.get("id"), str) and node.get("id")
-            },
-            full_edges,
-        )
+        _, full_graph = _build_edges_and_graph(memory_rows, notion_rows)
         if node_id not in full_graph:
             raise HTTPException(status_code=404, detail="Node not found")
         subgraph = nx.ego_graph(full_graph, node_id, radius=depth)
@@ -966,16 +966,8 @@ def create_app(
         from_id: str = Query(alias="from"),
         to_id: str = Query(alias="to"),
     ) -> dict[str, object]:
-        network = _load_memory_network(app_settings)
-        nodes = cast(list[dict[str, object]], network["nodes"])
-        edges = cast(list[dict[str, object]], network["edges"])
-        graph = _build_graph(
-            {
-                str(node["id"])
-                for node in nodes
-                if isinstance(node.get("id"), str) and node.get("id")
-            },
-            edges,
+        _, graph = _build_edges_and_graph(
+            _load_memory_rows(app_settings), _load_notion_rows(app_settings)
         )
         if from_id not in graph or to_id not in graph:
             raise HTTPException(status_code=404, detail="Node not found")

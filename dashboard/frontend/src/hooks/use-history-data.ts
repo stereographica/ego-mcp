@@ -13,6 +13,7 @@ import {
   fetchUsage,
   fetchValence,
 } from '@/api'
+import { pollIntervalFor, startPolling } from '@/hooks/polling'
 import { buildDesireHistorySeriesKeys, sortDesireCatalogItems } from '@/desires'
 import type {
   DateRange,
@@ -38,6 +39,7 @@ const makeEmptyDesireMetricSeriesMap = (
     sortDesireCatalogItems(catalog).map((item) => [item.id, []]),
   ) as Record<string, SeriesPoint[]>
 
+/** Finest bucket wanted; the API widens it to fit longer ranges. */
 const bucketFor = (preset: TimeRangePreset) =>
   preset === '15m' || preset === '1h' ? '1m' : '5m'
 
@@ -248,11 +250,13 @@ export const useHistoryData = (
       setDesireMetrics(nextDesireMetrics)
     }
 
-    void loadHistory()
-    const timer = setInterval(loadHistory, 2000)
+    const stopPolling = startPolling(
+      loadHistory,
+      pollIntervalFor(rangeFor(range, preset)),
+    )
     return () => {
       disposed = true
-      clearInterval(timer)
+      stopPolling()
     }
   }, [activeTab, desireCatalog, range, preset])
 

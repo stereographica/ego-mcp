@@ -4,7 +4,7 @@ import json
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import networkx as nx
 import pytest
@@ -78,15 +78,20 @@ def _install_fake_memory_collection(
         def get(
             self,
             *,
+            ids: list[str] | None = None,
             limit: int,
             offset: int,
             include: list[str],
         ) -> dict[str, object]:
             if collection_calls is not None:
-                collection_calls.append(
-                    {"limit": limit, "offset": offset, "include": tuple(include)}
-                )
-            batch = rows[offset : offset + limit]
+                call: dict[str, object] = {
+                    "limit": limit,
+                    "offset": offset,
+                    "include": tuple(include),
+                }
+                collection_calls.append(call if ids is None else {"ids": ids, **call})
+            matching = [row for row in rows if ids is None or row[0] in ids]
+            batch = matching[offset : offset + limit]
             return {
                 "ids": [memory_id for memory_id, _, _ in batch],
                 "documents": [document for _, document, _ in batch],
@@ -866,6 +871,27 @@ def test_memory_detail_endpoint_redacts_private_content(
     }
 
 
+def test_memory_detail_endpoint_reads_only_the_requested_memory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, object]] = []
+    _install_fake_memory_collection(
+        monkeypatch,
+        tmp_path,
+        [(f"mem_{index}", f"Memory {index}", {"category": "daily"}) for index in range(3)],
+        collection_calls=calls,
+    )
+    client = TestClient(
+        create_app(TelemetryStore(), settings=DashboardSettings(ego_mcp_data_dir=str(tmp_path)))
+    )
+
+    response = client.get("/api/v1/memory/mem_2")
+
+    assert response.json()["content"] == "Memory 2"
+    assert [call["ids"] for call in calls] == [["mem_2"]]
+
+
 def test_memory_detail_endpoint_returns_404_when_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1038,6 +1064,57 @@ def test_memory_network_path_endpoint_reports_connected_and_disconnected_nodes(
         "length": 0,
         "exists": False,
     }
+
+
+def test_subgraph_and_path_do_not_measure_the_whole_graph(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    link = json.dumps([{"target_id": "mem_1", "link_type": "related", "confidence": 0.7}])
+    _install_fake_memory_collection(
+        monkeypatch,
+        tmp_path,
+        [
+            ("mem_0", "Zero", {"linked_ids": link}),
+            ("mem_1", "One", {}),
+            ("mem_2", "Two", {}),
+        ],
+    )
+    measured: list[int] = []
+
+    def fake_metrics(graph: nx.Graph[Any]) -> dict[str, dict[str, int]]:
+        measured.append(graph.number_of_nodes())
+        return {"degree": {}, "betweenness": {}}
+
+    monkeypatch.setattr("ego_dashboard.api._compute_graph_metrics", fake_metrics)
+    client = TestClient(
+        create_app(TelemetryStore(), settings=DashboardSettings(ego_mcp_data_dir=str(tmp_path)))
+    )
+
+    assert client.get("/api/v1/memory/network/path?from=mem_0&to=mem_1").json()["exists"] is True
+    assert measured == []
+    assert client.get("/api/v1/memory/network/subgraph?node_id=mem_0&depth=1").status_code == 200
+    assert measured == [2]
+
+
+@pytest.mark.parametrize(("nodes", "samples"), [(501, 100), (10_000, 25), (100_000, 10)])
+def test_betweenness_sampling_shrinks_as_the_graph_grows(
+    monkeypatch: pytest.MonkeyPatch, nodes: int, samples: int
+) -> None:
+    used: list[int | None] = []
+
+    def fake_betweenness(
+        graph: nx.Graph[int], *, k: int | None = None, normalized: bool = True
+    ) -> dict[int, float]:
+        del graph, normalized
+        used.append(k)
+        return {}
+
+    monkeypatch.setattr("ego_dashboard.api.nx.betweenness_centrality", fake_betweenness)
+
+    _compute_graph_metrics(nx.path_graph(nodes))
+
+    assert used == [samples]
 
 
 def test_compute_graph_metrics_uses_sampled_betweenness_for_large_graph(
