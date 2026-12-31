@@ -50,7 +50,7 @@ Endpoints:
 2. If you use Memory Network / Notions, set `.env` `DASHBOARD_EGO_MCP_DATA_DIR` to the absolute ego-mcp data dir
 3. If you want fixed desire catalog rendering, use the same `DASHBOARD_EGO_MCP_DATA_DIR` and confirm `${DASHBOARD_EGO_MCP_DATA_DIR}/settings/desires.json` exists
 4. Confirm `curl http://localhost:8000/api/v1/desires/catalog` returns `status=ok` and `fixed_desires`
-5. Confirm `ego-mcp` writes `ego-mcp-YYYY-MM-DD.log` under `EGO_MCP_LOG_DIR` (default: `/tmp`)
+5. Confirm `ego-mcp` writes `ego-mcp-YYYY-MM-DD.log` under `EGO_MCP_LOG_DIR` (default: `logs/` at the repository root)
 6. Align `.env` `DASHBOARD_LOG_MOUNT_SOURCE` / `DASHBOARD_LOG_PATH` as needed
 7. Run `docker compose up -d`
 8. Check ingestion logs with `docker compose logs -f ingestor`

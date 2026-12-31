@@ -31,7 +31,8 @@ __pycache__/
 !.env.example
 
 # Logs (project root only)
-/logs/
+/logs/*
+!/logs/.gitkeep
 
 /.opencode
 /.codex-review

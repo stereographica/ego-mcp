@@ -2,11 +2,28 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from ego_mcp import logging_utils
+from ego_mcp import logging_utils, timezone_utils
+
+
+@pytest.fixture(autouse=True)
+def _restore_root_logger() -> Iterator[None]:
+    root = logging.getLogger()
+    handlers, level = list(root.handlers), root.level
+    yield
+    for handler in list(root.handlers):
+        root.removeHandler(handler)
+        if handler not in handlers:
+            handler.close()
+    for handler in handlers:
+        root.addHandler(handler)
+    root.setLevel(level)
+    logging.captureWarnings(False)
 
 
 def test_json_line_formatter_includes_extra_fields() -> None:
@@ -49,13 +66,12 @@ def test_json_line_formatter_uses_utc_timestamp_with_timezone() -> None:
     assert payload["timestamp"] == "2023-11-14T22:13:20Z"
 
 
-def test_configure_logging_uses_log_level_env(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_configure_logging_uses_log_level_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setenv("LOG_LEVEL", "DEBUG")
 
-    tmp_log = Path("/tmp/ego-mcp-test.log")
-    if tmp_log.exists():
-        tmp_log.unlink()
-
+    tmp_log = tmp_path / "ego-mcp-test.log"
     monkeypatch.setattr(logging_utils, "get_log_path", lambda: tmp_log)
 
     path = logging_utils.configure_logging()
@@ -73,6 +89,107 @@ def test_get_log_path_uses_configurable_dir(monkeypatch: pytest.MonkeyPatch) -> 
     assert path.parent == Path("/var/tmp/ego-custom")
     assert path.name.startswith("ego-mcp-")
     assert path.suffix == ".log"
+
+
+class TestDefaultLogDir:
+    @pytest.mark.parametrize("value", [None, ""])
+    def test_checkout_logs_to_repository_root(
+        self, monkeypatch: pytest.MonkeyPatch, value: str | None
+    ) -> None:
+        if value is None:
+            monkeypatch.delenv("EGO_MCP_LOG_DIR", raising=False)
+        else:
+            monkeypatch.setenv("EGO_MCP_LOG_DIR", value)
+
+        repo_root = Path(__file__).resolve().parents[2]
+        assert logging_utils.get_log_path().parent == repo_root / "logs"
+
+    def test_installed_package_logs_under_home(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv("HOME", str(tmp_path))
+        installed = tmp_path / "venv" / "site-packages" / "ego_mcp"
+
+        assert (
+            logging_utils._default_log_dir(installed) == tmp_path / ".ego-mcp" / "logs"
+        )
+
+
+class TestDailyRotation:
+    @pytest.fixture(autouse=True)
+    def _setup(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        self.log_dir = tmp_path / "logs"
+        self.log_dir.mkdir()
+        self.now = datetime(2026, 3, 1, 23, 59, tzinfo=UTC)
+        monkeypatch.setenv("EGO_MCP_LOG_DIR", str(self.log_dir))
+        monkeypatch.setattr(timezone_utils, "now", lambda: self.now)
+
+    def _names(self) -> list[str]:
+        return sorted(path.name for path in self.log_dir.iterdir())
+
+    def test_switches_file_when_the_day_changes(self) -> None:
+        logging_utils.configure_logging()
+        logger = logging.getLogger("ego_mcp.test")
+        logger.warning("before midnight")
+        self.now = datetime(2026, 3, 2, 0, 0, tzinfo=UTC)
+        logger.warning("after midnight")
+
+        first = (self.log_dir / "ego-mcp-2026-03-01.log").read_text(encoding="utf-8")
+        second = (self.log_dir / "ego-mcp-2026-03-02.log").read_text(encoding="utf-8")
+        assert [json.loads(x)["message"] for x in first.splitlines()] == [
+            "before midnight"
+        ]
+        assert [json.loads(x)["message"] for x in second.splitlines()] == [
+            "after midnight"
+        ]
+
+    def test_prunes_on_startup_and_rollover(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("EGO_MCP_LOG_BACKUP_COUNT", "2")
+        for day in (25, 26, 27, 28):
+            (self.log_dir / f"ego-mcp-2026-02-{day}.log").touch()
+        for other in (".gitkeep", "ego-mcp-notes.log", "ego-mcp-2026-02-01.log.gz"):
+            (self.log_dir / other).touch()
+        kept = [".gitkeep", "ego-mcp-2026-02-01.log.gz", "ego-mcp-notes.log"]
+
+        logging_utils.configure_logging()
+        assert self._names() == sorted(
+            [
+                *kept,
+                "ego-mcp-2026-02-27.log",
+                "ego-mcp-2026-02-28.log",
+                "ego-mcp-2026-03-01.log",
+            ]
+        )
+
+        self.now = datetime(2026, 3, 2, tzinfo=UTC)
+        logging.getLogger("ego_mcp.test").warning("rollover")
+        assert self._names() == sorted(
+            [
+                *kept,
+                "ego-mcp-2026-02-28.log",
+                "ego-mcp-2026-03-01.log",
+                "ego-mcp-2026-03-02.log",
+            ]
+        )
+
+    def test_zero_keeps_everything(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("EGO_MCP_LOG_BACKUP_COUNT", "0")
+        for day in range(1, 29):
+            (self.log_dir / f"ego-mcp-2025-01-{day:02}.log").touch()
+            (self.log_dir / f"ego-mcp-2025-02-{day:02}.log").touch()
+
+        logging_utils.configure_logging()
+
+        assert len(self._names()) == 57
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [(None, 30), ("", 30), ("7", 7), ("0", 0), ("-1", 30), ("abc", 30)],
+    )
+    def test_parse_backup_count(self, value: str | None, expected: int) -> None:
+        assert logging_utils._parse_backup_count(value) == expected
 
 
 class TestParseLogLevel:
