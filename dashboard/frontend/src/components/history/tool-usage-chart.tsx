@@ -19,6 +19,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { shouldShowToolUsageTooltip } from '@/components/history/tool-usage-chart-utils'
 import { TOOL_CHART_COLORS } from '@/constants'
+import { formatTooltipTimestampLabel } from '@/components/relationships/tooltip-utils'
 import { useTimestampFormatter } from '@/hooks/use-timestamp-formatter'
 import type { StringPoint, UsagePoint } from '@/types'
 
@@ -38,12 +39,6 @@ const PHASE_COLORS: Record<string, string> = {
 }
 
 type PhaseSpan = { x1: string; x2: string; phase: string }
-
-type TooltipPayloadItem = {
-  dataKey?: string | number
-  type?: string
-  value?: unknown
-}
 
 export const ToolUsageChart = ({
   usage,
@@ -126,12 +121,7 @@ export const ToolUsageChart = ({
             <YAxis />
             <ChartTooltip
               content={({ active, label, payload }) => {
-                if (
-                  !shouldShowToolUsageTooltip(
-                    payload as TooltipPayloadItem[] | undefined,
-                    visibleKeys,
-                  )
-                ) {
+                if (!shouldShowToolUsageTooltip(payload, visibleKeys)) {
                   return null
                 }
 
@@ -140,7 +130,9 @@ export const ToolUsageChart = ({
                     active={active}
                     label={label}
                     payload={payload}
-                    labelFormatter={formatTs}
+                    labelFormatter={(label) =>
+                      formatTooltipTimestampLabel(label, formatTs)
+                    }
                     showAllSeries
                     visibleKeys={visibleKeys}
                   />
@@ -148,6 +140,7 @@ export const ToolUsageChart = ({
               }}
             />
             <ChartLegend
+              itemSorter={null}
               content={<ChartLegendContent onSeriesToggle={toggleSeries} />}
             />
             {toolSeriesKeys.map((toolName) => (

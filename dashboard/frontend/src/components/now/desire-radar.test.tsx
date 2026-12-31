@@ -69,4 +69,21 @@ describe('DesireRadar', () => {
     expect(screen.queryByText('dynamic axes')).not.toBeInTheDocument()
     expect(screen.queryByText(/impulse boost/)).not.toBeInTheDocument()
   })
+
+  it('draws the inner grid rings', () => {
+    const { container } = render(
+      <DesireRadar
+        current={null}
+        desireCatalog={['curiosity', 'expression', 'rest'].map((id) => ({
+          id,
+          display_name: id,
+          maslow_level: 1,
+        }))}
+      />,
+    )
+
+    expect(
+      container.querySelectorAll('.recharts-polar-grid-concentric-polygon'),
+    ).toHaveLength(5)
+  })
 })

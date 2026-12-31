@@ -50,6 +50,13 @@ export const LogsTab = ({ range, preset, isActive }: LogsTabProps) => {
 
   const logs = useLogData(isActive, preset, range, logLevel, searchFilter)
 
+  // Opening the tab always resumes following the newest line.
+  const [wasActive, setWasActive] = useState(isActive)
+  if (isActive !== wasActive) {
+    setWasActive(isActive)
+    if (isActive) setLogFeedPinned(true)
+  }
+
   useEffect(() => {
     if (!isActive || !autoScroll || !logFeedPinned) return
     const el = logViewportRef.current
@@ -59,7 +66,6 @@ export const LogsTab = ({ range, preset, isActive }: LogsTabProps) => {
 
   useEffect(() => {
     if (!isActive) return
-    setLogFeedPinned(true)
     requestAnimationFrame(() => {
       const el = logViewportRef.current
       if (!el) return

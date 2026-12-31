@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import * as api from '@/api'
 import { NotionPanel } from '@/components/history/notion-panel'
@@ -72,5 +72,44 @@ describe('NotionPanel', () => {
         screen.getByRole('img', { name: 'Selected notion confidence trend' }),
       ).toBeInTheDocument()
     })
+  })
+
+  it('keeps the chosen notion when the ranking changes and falls back when it is gone', () => {
+    vi.mocked(api.fetchNotionHistory).mockResolvedValue([])
+    const notion = (id: string, confidence: number) => ({
+      id,
+      label: `Label ${id}`,
+      emotion_tone: 'calm',
+      confidence,
+      source_count: 1,
+      source_memory_ids: [],
+      related_notion_ids: [],
+      related_count: 0,
+      reinforcement_count: 1,
+      person_id: '',
+      is_conviction: false,
+      created: '2026-01-01T11:00:00Z',
+      last_reinforced: '2026-01-01T12:00:00Z',
+    })
+    const range = { from: '2026-01-01T11:00:00Z', to: '2026-01-01T12:00:00Z' }
+    const panel = (notions: ReturnType<typeof notion>[]) => (
+      <NotionPanel notions={notions} range={range} preset="custom" />
+    )
+
+    const { rerender } = render(panel([notion('a', 0.9), notion('b', 0.5)]))
+    // The selected label shows twice: in the detail box and in the list.
+    expect(screen.getAllByText('Label a')).toHaveLength(2)
+
+    fireEvent.click(screen.getByText('Label b'))
+    expect(screen.getAllByText('Label b')).toHaveLength(2)
+
+    rerender(panel([notion('a', 0.95), notion('b', 0.4)]))
+    expect(screen.getAllByText('Label b')).toHaveLength(2)
+
+    rerender(panel([notion('a', 0.95)]))
+    expect(screen.getAllByText('Label a')).toHaveLength(2)
+
+    rerender(panel([]))
+    expect(screen.getByText('No notion selected')).toBeInTheDocument()
   })
 })

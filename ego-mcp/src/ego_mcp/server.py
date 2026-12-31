@@ -6,9 +6,16 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
-from mcp.server import Server
+from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
-from mcp.types import TextContent, Tool
+from mcp.types import (
+    CallToolRequestParams,
+    CallToolResult,
+    ListToolsResult,
+    PaginatedRequestParams,
+    TextContent,
+    Tool,
+)
 
 from ego_mcp import __version__
 from ego_mcp._log_privacy import (
@@ -32,6 +39,7 @@ from ego_mcp._server_context import _relationship_store
 from ego_mcp._server_emotion_formatting import _truncate_for_log
 from ego_mcp._server_param_validation import (
     ToolParameterFormatError,
+    find_schema_violation,
     validate_tool_arguments,
 )
 from ego_mcp._server_runtime import (
@@ -79,10 +87,7 @@ from ego_mcp.workspace_sync import WorkspaceMemorySync
 
 logger = logging.getLogger(__name__)
 
-server = Server("ego-mcp", version=__version__)
 
-
-@server.list_tools()  # type: ignore[untyped-decorator,no-untyped-call]
 async def list_tools() -> list[Tool]:
     """Return all available tools."""
     return SURFACE_TOOLS + BACKEND_TOOLS
@@ -197,7 +202,6 @@ async def _completion_log_context(
     return extra
 
 
-@server.call_tool()  # type: ignore[untyped-decorator]
 async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
     """Dispatch tool calls."""
     reset_tool_metadata()
@@ -385,6 +389,46 @@ def init_server(config: EgoConfig | None = None) -> None:
     )
     current.notions = NotionStore(config.data_dir / "notions.json")
     current.impulse = ImpulseManager()
+
+
+async def _on_list_tools(
+    _ctx: ServerRequestContext[Any], _params: PaginatedRequestParams | None
+) -> ListToolsResult:
+    return ListToolsResult(tools=await list_tools())
+
+
+async def _on_call_tool(
+    _ctx: ServerRequestContext[Any], params: CallToolRequestParams
+) -> CallToolResult:
+    """Answer ``tools/call``, reporting failures as tool errors.
+
+    The SDK neither checks arguments against the schema nor turns exceptions
+    into tool errors. An exception left to it becomes a protocol error, which
+    clients may not show to the model.
+    """
+    arguments = params.arguments or {}
+    violation = find_schema_violation(params.name, arguments)
+    if violation is not None:
+        return _tool_error(f"Input validation error: {violation}")
+    try:
+        content = await call_tool(params.name, arguments)
+    except Exception as exc:
+        return _tool_error(str(exc))
+    return CallToolResult(content=[*content])
+
+
+def _tool_error(message: str) -> CallToolResult:
+    return CallToolResult(
+        content=[TextContent(type="text", text=message)], is_error=True
+    )
+
+
+server = Server(
+    "ego-mcp",
+    version=__version__,
+    on_list_tools=_on_list_tools,
+    on_call_tool=_on_call_tool,
+)
 
 
 async def main() -> None:

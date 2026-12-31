@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 
 import { RelationshipsTab } from '@/components/relationships/relationships-tab'
 import {
@@ -428,5 +428,27 @@ describe('RelationshipsTab', () => {
     await waitFor(() => {
       expect(screen.getByText('Person overview')).toBeInTheDocument()
     })
+  })
+
+  it('shows the newest range when an older request finishes last', async () => {
+    vi.mocked(fetchRelationshipsOverview).mockResolvedValue({ items: [] })
+    const pending: Array<(value: { items: [] }) => void> = []
+    vi.mocked(fetchSurfaceTimeline).mockImplementation(
+      () => new Promise((resolve) => pending.push(resolve)),
+    )
+    const timelineLoading = () => screen.queryByText('Loading...') !== null
+
+    const { rerender } = render(<RelationshipsTab range={mockRange} />)
+    await waitFor(() =>
+      expect(screen.getAllByText('Loading...')).toHaveLength(1),
+    )
+    rerender(<RelationshipsTab range={{ ...mockRange }} />)
+    expect(pending).toHaveLength(2)
+
+    await act(async () => pending[0]({ items: [] }))
+    expect(timelineLoading()).toBe(true)
+
+    await act(async () => pending[1]({ items: [] }))
+    expect(timelineLoading()).toBe(false)
   })
 })

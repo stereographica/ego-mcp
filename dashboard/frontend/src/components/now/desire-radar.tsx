@@ -22,6 +22,9 @@ type DesireRadarProps = {
   desireCatalog: DesireCatalogItem[]
 }
 
+// Without explicit ticks the grid only draws its outer ring.
+const RADIUS_TICKS = [0, 0.25, 0.5, 0.75, 1]
+
 export const DesireRadar = ({ current, desireCatalog }: DesireRadarProps) => {
   const {
     chartConfig,
@@ -63,7 +66,12 @@ export const DesireRadar = ({ current, desireCatalog }: DesireRadarProps) => {
               dataKey="name"
               tick={{ fontSize: 10, fill: 'var(--color-muted-foreground)' }}
             />
-            <PolarRadiusAxis domain={[0, 1]} tick={false} axisLine={false} />
+            <PolarRadiusAxis
+              domain={[0, 1]}
+              ticks={RADIUS_TICKS}
+              tick={false}
+              axisLine={false}
+            />
             <PolarGrid stroke="var(--color-border)" />
             <Radar
               dataKey="fixed_desires"

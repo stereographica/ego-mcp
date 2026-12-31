@@ -11,16 +11,22 @@ ego-mcp / dashboard のリリース履歴。
 - ego-mcp: 「半減期」と定めている減衰を定義どおりに計算 — 問いの salience(重要度 × 14 日)と現在の関心(12 時間)が `exp(-t/h)` で計算され、実際には約 0.69 倍の期間で半減していた。問いが Active / Fading に留まる期間は従来の約 1.44 倍になる
 - ego-mcp: `remember` が保存できない値を拒否するよう変更 — 未知の `emotion` / `secondary` / `category` と範囲外の `intensity` / `valence` / `arousal` は、許容値を示すエラーになる(従来は黙って `neutral` / `daily` に置き換えるか、そのまま保存)
 - ego-mcp: 重みがなかった感情に想起ブースト(18 種)と衝動(16 種)を割り当て。`neutral` / `calm` / `peaceful` は意図的に衝動なし
+- ego-mcp / dashboard: 依存パッケージを全て最新版に更新 — ChromaDB 1.5.9、Pydantic 2.14、MCP SDK 2.4、tokenizers 1.0 ほか。更新後に `uv sync` が必要
+- ego-mcp: MCP SDK 2.x に移行 — SDK が行わなくなった引数のスキーマ検証と、例外からツールエラーへの変換を ego-mcp 側で行う。クライアントから見たエラーの形は従来どおり
+- dashboard: フロントエンドを vite 8、vitest 5、recharts 3、eslint 10、TypeScript 7 などへ更新。typescript-eslint が TypeScript 7 に未対応のため、型検査とビルドは 7、lint は 6 で動かす。更新後に `npm ci` が必要
 - ego-mcp: 内部構造を整理(応答と保存データは変わらない)— サーバの状態を `ServerRuntime` にまとめ、使われていないコードを削除し、長い処理を分割。応答に添える行の生成に失敗したときは、黙って省かずログに警告を残す
 
 ### Removed
+- ego-mcp: Python 3.14 で古い ChromaDB を読み込むための互換処理(Pydantic / `typing.ByteString`)を削除 — ChromaDB 1.5.9 では不要
 - ego-mcp: ChromaDB を読み込めないときの代替ストア `local_chromadb` を削除 — メモリ上にしか保存せず、終了時に記憶が消えていた。読み込めない場合は理由を示して起動を中止する
 
 ### Security
+- 公開済みの脆弱性がある依存を更新 — 外部公開した開発サーバーでコードを実行される vite 7.3.1 の問題を含む
 - ego-mcp: Gemini の API キーを URL ではなくヘッダーで送信 — httpx のログと HTTP エラーの文面にキーが残っていた
 - ego-mcp: private な記憶の本文、検索文、それらに由来する notion ラベルをログに出さない
 
 ### Fixed
+- dashboard: Relationships の期間を切り替えたとき、遅れて届いた古い期間の応答で表示が上書きされる問題を修正
 - ego-mcp: 壊れた JSON を空データとして上書きしていた問題を修正 — 書き込みを原子的にし、読めないファイルは `*.corrupt-<日時>-<id>` として退避する。migration も壊れたファイルで停止しない
 - ego-mcp: Hopfield 想起が実際の ChromaDB では常に失敗していた問題、notion の減衰が consolidate のたびに重ねて適用されていた問題、stdout への出力が MCP の通信に混ざる問題を修正
 - ego-mcp: `recall` の日付・valence・arousal の条件が近傍だけに適用され、該当する記憶を取りこぼしていた問題を修正。リンク経由の候補にも同じ条件を適用し、日時は文字列ではなく時刻として比較する

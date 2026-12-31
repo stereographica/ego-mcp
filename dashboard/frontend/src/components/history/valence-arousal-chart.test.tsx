@@ -3,6 +3,19 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { ValenceArousalChart } from '@/components/history/valence-arousal-chart'
 
 describe('ValenceArousalChart', () => {
+  it('lists the legend in series order, not alphabetically', () => {
+    render(
+      <ValenceArousalChart
+        valence={[{ ts: '2026-01-01T12:00:00Z', value: 0.2 }]}
+        arousal={[{ ts: '2026-01-01T12:00:00Z', value: -0.3 }]}
+      />,
+    )
+
+    expect(
+      screen.getAllByRole('button').map((button) => button.textContent),
+    ).toEqual(['valence', 'arousal'])
+  })
+
   it('toggles a series from the legend', () => {
     const { container } = render(
       <ValenceArousalChart

@@ -12,6 +12,7 @@ import {
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
+  type TooltipPayloadItem,
 } from '@/components/ui/chart'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -74,11 +75,11 @@ export const EmotionTimelineChart = ({
 
   const formatTooltipLabel = (
     label: unknown,
-    payload: Array<{ payload?: { emotion_primary?: string } }> | undefined,
+    payload: readonly TooltipPayloadItem[],
   ) => {
     const labelText =
       typeof label === 'string' ? formatTs(label) : String(label ?? '')
-    const emotion = payload?.[0]?.payload?.emotion_primary
+    const emotion = payload[0]?.payload?.emotion_primary
     if (typeof emotion === 'string' && emotion.length > 0) {
       return `${labelText} — ${emotion}`
     }
@@ -88,9 +89,7 @@ export const EmotionTimelineChart = ({
   const formatTooltipValue = (
     _value: unknown,
     _name: unknown,
-    item: {
-      payload?: { emotion_primary?: string; emotion_level?: number | null }
-    },
+    item: TooltipPayloadItem,
   ) => {
     const emotion = emotionLabelForPoint(item.payload, levelToEmotion)
     return (

@@ -75,7 +75,7 @@ def test_emotion_defaults_agree_with_the_feeling_they_stand_for() -> None:
 
 def test_remember_schema_includes_anticipated_at_verbatim() -> None:
     remember_tool = next(tool for tool in SURFACE_TOOLS if tool.name == "remember")
-    anticipated_at = remember_tool.inputSchema["properties"]["anticipated_at"]
+    anticipated_at = remember_tool.input_schema["properties"]["anticipated_at"]
 
     assert anticipated_at == {
         "type": "string",
@@ -85,7 +85,7 @@ def test_remember_schema_includes_anticipated_at_verbatim() -> None:
 
 def test_remember_schema_requires_emotion() -> None:
     remember_tool = next(tool for tool in SURFACE_TOOLS if tool.name == "remember")
-    schema = remember_tool.inputSchema
+    schema = remember_tool.input_schema
 
     assert "emotion" in schema["required"]
     # A leftover `default` would let a schema-driven caller fill in "neutral"

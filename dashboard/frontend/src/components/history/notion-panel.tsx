@@ -71,26 +71,19 @@ export const NotionPanel = ({ notions, range, preset }: NotionPanelProps) => {
       ),
     [notions],
   )
-  const [selectedNotionId, setSelectedNotionId] = useState<string>('')
+  const [stickyNotionId, setStickyNotionId] = useState<string>('')
   const [selectedHistory, setSelectedHistory] = useState<SeriesPoint[]>([])
 
-  useEffect(() => {
-    if (sorted.length === 0) {
-      setSelectedNotionId('')
-      return
-    }
-    setSelectedNotionId((current) =>
-      current && sorted.some((notion) => notion.id === current)
-        ? current
-        : sorted[0].id,
-    )
-  }, [sorted])
+  // Stay on the shown notion while it exists, even if the ranking changes.
+  const selectedNotionId = sorted.some((notion) => notion.id === stickyNotionId)
+    ? stickyNotionId
+    : (sorted[0]?.id ?? '')
+  if (selectedNotionId !== stickyNotionId) {
+    setStickyNotionId(selectedNotionId)
+  }
 
   useEffect(() => {
-    if (!selectedNotionId) {
-      setSelectedHistory([])
-      return
-    }
+    if (!selectedNotionId) return
     let disposed = false
     const effectiveRange = rangeFor(range, preset)
 
@@ -111,7 +104,7 @@ export const NotionPanel = ({ notions, range, preset }: NotionPanelProps) => {
 
   const selectedNotion =
     sorted.find((notion) => notion.id === selectedNotionId) ?? null
-  const sparkline = buildSparkline(selectedHistory)
+  const sparkline = buildSparkline(selectedNotionId ? selectedHistory : [])
   const selectedRelated = selectedNotion?.related_notion_ids ?? []
 
   return (
@@ -221,7 +214,7 @@ export const NotionPanel = ({ notions, range, preset }: NotionPanelProps) => {
                 key={notion.id}
                 type="button"
                 className="block w-full space-y-2 px-3 py-3 text-left text-xs"
-                onClick={() => setSelectedNotionId(notion.id)}
+                onClick={() => setStickyNotionId(notion.id)}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">

@@ -18,12 +18,12 @@ SURFACE_TOOLS: list[Tool] = [
     Tool(
         name="wake_up",
         description="Start a session.",
-        inputSchema={"type": "object", "properties": {}, "required": []},
+        input_schema={"type": "object", "properties": {}, "required": []},
     ),
     Tool(
         name="attune",
         description="Check emotional state, desires, and current interests.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "person": {
@@ -37,7 +37,7 @@ SURFACE_TOOLS: list[Tool] = [
     Tool(
         name="introspect",
         description="Get self-reflection materials.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "focus": {
@@ -53,7 +53,7 @@ SURFACE_TOOLS: list[Tool] = [
     Tool(
         name="consider_them",
         description="Think about someone.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "person": {
@@ -67,7 +67,7 @@ SURFACE_TOOLS: list[Tool] = [
     Tool(
         name="remember",
         description="Save a memory.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "content": {"type": "string"},
@@ -124,7 +124,7 @@ SURFACE_TOOLS: list[Tool] = [
     Tool(
         name="recall",
         description="Recall memories by context.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "context": {
@@ -182,7 +182,7 @@ SURFACE_TOOLS: list[Tool] = [
     Tool(
         name="pause",
         description="Check authenticity.",
-        inputSchema={"type": "object", "properties": {}, "required": []},
+        input_schema={"type": "object", "properties": {}, "required": []},
     ),
 ]
 
@@ -190,12 +190,12 @@ BACKEND_TOOLS: list[Tool] = [
     Tool(
         name="consolidate",
         description="Run consolidation.",
-        inputSchema={"type": "object", "properties": {}, "required": []},
+        input_schema={"type": "object", "properties": {}, "required": []},
     ),
     Tool(
         name="forget",
         description="Delete a memory by ID.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "memory_id": {
@@ -209,7 +209,7 @@ BACKEND_TOOLS: list[Tool] = [
     Tool(
         name="link_memories",
         description="Link two memories.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "source_id": {"type": "string"},
@@ -222,7 +222,7 @@ BACKEND_TOOLS: list[Tool] = [
     Tool(
         name="update_relationship",
         description="Update a relationship.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "person": {"type": "string"},
@@ -242,7 +242,7 @@ BACKEND_TOOLS: list[Tool] = [
     Tool(
         name="update_self",
         description="Update self model.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "field": {"type": "string"},
@@ -254,7 +254,7 @@ BACKEND_TOOLS: list[Tool] = [
     Tool(
         name="get_episode",
         description="Get episode details.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "episode_id": {"type": "string"},
@@ -265,7 +265,7 @@ BACKEND_TOOLS: list[Tool] = [
     Tool(
         name="create_episode",
         description="Create an episode.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "memory_ids": {
@@ -280,7 +280,7 @@ BACKEND_TOOLS: list[Tool] = [
     Tool(
         name="curate_notions",
         description="Review and curate your notions: list, merge, relabel, delete, or manage meta_fields.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "action": {
@@ -331,7 +331,7 @@ BACKEND_TOOLS: list[Tool] = [
     Tool(
         name="configure_desires",
         description="View or configure desire settings.",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "action": {

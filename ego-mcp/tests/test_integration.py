@@ -159,7 +159,7 @@ class TestMcpBoundary:
     async def test_recall_schema_includes_date_filters(self) -> None:
         tools = await server_mod.list_tools()
         recall_tool = next(tool for tool in tools if tool.name == "recall")
-        props = recall_tool.inputSchema["properties"]
+        props = recall_tool.input_schema["properties"]
         assert "date_from" in props
         assert "date_to" in props
 
@@ -167,7 +167,7 @@ class TestMcpBoundary:
     async def test_recall_schema_preserves_context_and_date_descriptions(self) -> None:
         tools = await server_mod.list_tools()
         recall_tool = next(tool for tool in tools if tool.name == "recall")
-        props = recall_tool.inputSchema["properties"]
+        props = recall_tool.input_schema["properties"]
 
         assert "search context" in str(props["context"].get("description", "")).lower()
         assert "iso" in str(props["date_from"].get("description", "")).lower()
@@ -182,9 +182,9 @@ class TestMcpBoundary:
         forget_tool = next(tool for tool in tools if tool.name == "forget")
         curate_tool = next(tool for tool in tools if tool.name == "curate_notions")
 
-        consider_props = consider_tool.inputSchema["properties"]
-        forget_props = forget_tool.inputSchema["properties"]
-        curate_props = curate_tool.inputSchema["properties"]
+        consider_props = consider_tool.input_schema["properties"]
+        forget_props = forget_tool.input_schema["properties"]
+        curate_props = curate_tool.input_schema["properties"]
 
         assert "person" in str(consider_props["person"].get("description", "")).lower()
         assert (
@@ -203,7 +203,7 @@ class TestMcpBoundary:
     async def test_update_relationship_schema_lists_updatable_fields(self) -> None:
         tools = await server_mod.list_tools()
         update_tool = next(tool for tool in tools if tool.name == "update_relationship")
-        props = update_tool.inputSchema["properties"]
+        props = update_tool.input_schema["properties"]
         field_prop = props["field"]
         assert "enum" in field_prop
         assert "trust_level" in field_prop["enum"]
@@ -213,7 +213,7 @@ class TestMcpBoundary:
     async def test_remember_schema_includes_shared_episode_fields(self) -> None:
         tools = await server_mod.list_tools()
         remember_tool = next(tool for tool in tools if tool.name == "remember")
-        props = remember_tool.inputSchema["properties"]
+        props = remember_tool.input_schema["properties"]
         assert "tags" in props
         assert "shared_with" in props
         assert "related_memories" in props
