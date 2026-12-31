@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
 from typing import Any
 
 from ego_mcp import timezone_utils
@@ -66,11 +65,6 @@ def _collect_resonant_persons(
             )
         )
     return persons
-
-
-def _format_resonant_person(person: RecalledPerson, now: datetime | None = None) -> str:
-    """Format a single resonant person reference as natural English text."""
-    return f"\n[resonance]\nSo, I'm remembering {person.name} too."
 
 
 def _get_active_person_ids(

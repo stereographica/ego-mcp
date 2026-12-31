@@ -17,12 +17,9 @@ _CJK_KEYWORD_RE = re.compile(
 def _approx_time(timestamp: str, now: datetime | None = None) -> str:
     if now is None:
         now = timezone_utils.now()
-    try:
-        then = datetime.fromisoformat(timestamp)
-    except ValueError:
+    then = timezone_utils.parse_iso(timestamp)
+    if then is None:
         return "~some time ago"
-    if then.tzinfo is None:
-        then = then.replace(tzinfo=timezone_utils.app_timezone())
 
     age_days = max(0.0, (now - then).total_seconds() / 86400)
     if age_days < 1:

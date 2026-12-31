@@ -7,17 +7,18 @@ import logging
 import random
 import sys
 from datetime import date, datetime
-from inspect import isawaitable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ego_mcp import timezone_utils
 from ego_mcp._log_privacy import mark_memory_text, mark_private_text
+from ego_mcp._server_anticipation import anticipation_surface_line
 from ego_mcp._server_context import (
     _derive_desire_modulation,
     _derived_reader,
     _fading_important_questions,
     _find_related_forgotten_questions,
+    _last_interaction_words,
     _relationship_snapshot,
     _relationship_store,
     _summarize_conversation_tendency,
@@ -28,7 +29,6 @@ from ego_mcp._server_emotion_formatting import (
     _format_week_emotion_layer,
     _quote_memory,
     _tail_quote_for_introspection,
-    _truncate_for_quote,
 )
 from ego_mcp._server_runtime import (
     get_episodes,
@@ -42,12 +42,6 @@ from ego_mcp._server_surface_person import (
     _get_active_person_ids,
 )
 from ego_mcp.absence import absence_band, approx_ago_words, approx_duration_words
-from ego_mcp.anticipation import (
-    format_approaching_anticipation,
-    format_arrived_anticipation,
-    pick_anticipation,
-    pick_arrived_anticipation,
-)
 from ego_mcp.config import EgoConfig
 from ego_mcp.derived import stagnation as stagnation_lens
 from ego_mcp.derived.affect import (
@@ -97,26 +91,6 @@ from ego_mcp.self_model import QUESTION_ACTIVE_MIN_SALIENCE, SelfModelStore
 from ego_mcp.types import Memory, Notion
 
 
-def _last_interaction_words(timestamp: str, now: datetime) -> str:
-    try:
-        parsed = datetime.fromisoformat(timestamp)
-    except ValueError:
-        return ""
-    parsed = timezone_utils.localize(parsed)
-    elapsed_days = max(0.0, (now - parsed).total_seconds() / 86400.0)
-    return approx_ago_words(elapsed_days)
-
-
-def _parse_reunion_noted_at(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.strip())
-    except ValueError:
-        return None
-    return timezone_utils.localize(parsed)
-
-
 def _pending_reunion_note(store: Any) -> tuple[str, dict[str, Any]] | None:
     candidates: list[tuple[datetime, str, dict[str, Any]]] = []
     raw_data = getattr(store, "_data", {})
@@ -128,7 +102,7 @@ def _pending_reunion_note(store: Any) -> tuple[str, dict[str, Any]] | None:
         note = raw.get("reunion_note")
         if not isinstance(note, dict) or note.get("wake_up_shown") is True:
             continue
-        noted_at = _parse_reunion_noted_at(note.get("noted_at"))
+        noted_at = timezone_utils.parse_iso(note.get("noted_at"))
         if noted_at is None:
             continue
         candidates.append((noted_at, person_id, note))
@@ -255,52 +229,6 @@ def _catalog_fixed_ids(desire: DesireEngine | None) -> set[str] | None:
         return None
 
 
-def _adjust_existing_level(
-    levels: dict[str, float],
-    name: str,
-    fn: Callable[[float], float],
-) -> None:
-    if name not in levels:
-        return
-    levels[name] = round(min(1.0, max(0.0, fn(float(levels[name])))), 3)
-
-
-def _sanitize_impulse_event(
-    event: dict[str, object],
-    *,
-    visible_boosts: dict[str, float],
-) -> dict[str, object]:
-    if not event or not visible_boosts:
-        return {"impulse_boost_triggered": False}
-
-    filtered = dict(event)
-    filtered_desires = [
-        desire_name
-        for desire_name in str(event.get("impulse_boosted_desires", "")).split(",")
-        if desire_name and desire_name in visible_boosts
-    ]
-    if filtered_desires:
-        filtered["impulse_boosted_desires"] = ",".join(filtered_desires)
-        filtered["impulse_event_count"] = len(filtered_desires)
-        filtered["impulse_boost_amounts"] = ",".join(
-            f"{visible_boosts[desire_name]:.2f}" for desire_name in filtered_desires
-        )
-
-    boosted_desire = event.get("impulse_boosted_desire")
-    if isinstance(boosted_desire, str) and boosted_desire in visible_boosts:
-        filtered["impulse_boosted_desire"] = boosted_desire
-        filtered["impulse_boost_amount"] = visible_boosts[boosted_desire]
-        return filtered
-
-    if filtered_desires:
-        first_visible = filtered_desires[0]
-        filtered["impulse_boosted_desire"] = first_visible
-        filtered["impulse_boost_amount"] = visible_boosts[first_visible]
-        return filtered
-
-    return {"impulse_boost_triggered": False}
-
-
 def _filter_desire_scaffold(scaffold: str, desire: DesireEngine | None) -> str:
     fixed_ids = _catalog_fixed_ids(desire)
     if fixed_ids is None or "predictability" in fixed_ids:
@@ -314,58 +242,6 @@ def _filter_desire_scaffold(scaffold: str, desire: DesireEngine | None) -> str:
         and "sense of predictability is being confirmed" not in line
     ]
     return "\n".join(filtered_lines)
-
-
-async def _list_anticipations_safe(memory: MemoryStore) -> list[Memory]:
-    method = getattr(memory, "list_anticipations", None)
-    if not callable(method):
-        return []
-    try:
-        result = method()
-        if isawaitable(result):
-            result = await result
-    except Exception:
-        _logger.debug("Skipped anticipation scan", exc_info=True)
-        return []
-    return result if isinstance(result, list) else []
-
-
-async def _mark_anticipation_surfaced_safe(
-    memory: MemoryStore,
-    memory_id: str,
-) -> None:
-    method = getattr(memory, "mark_anticipation_surfaced", None)
-    if not callable(method):
-        return
-    try:
-        result = method(memory_id)
-        if isawaitable(result):
-            await result
-    except Exception:
-        _logger.debug("Skipped anticipation surfaced update", exc_info=True)
-
-
-async def _anticipation_surface_line(
-    memory: MemoryStore,
-    now: datetime,
-) -> str:
-    anticipations = await _list_anticipations_safe(memory)
-    if not anticipations:
-        return ""
-
-    arrived = pick_arrived_anticipation(anticipations, now)
-    if arrived is not None:
-        await _mark_anticipation_surfaced_safe(memory, arrived.id)
-        if not arrived.is_private:
-            update_tool_metadata(anticipation_arrived=arrived.id)
-        return format_arrived_anticipation(arrived, _truncate_for_quote)
-
-    approaching = pick_anticipation(anticipations, now, random)
-    if approaching is None:
-        return ""
-    if not approaching.is_private:
-        update_tool_metadata(anticipation_presented=approaching.id)
-    return format_approaching_anticipation(approaching, now, _truncate_for_quote)
 
 
 # --- derived layer presentation (D0 S8 calling convention) -------------------
@@ -878,7 +754,7 @@ async def _handle_wake_up(
                 f"(importance: {top['importance']})"
             )
 
-    anticipation_line = await _anticipation_surface_line(memory, now)
+    anticipation_line = await anticipation_surface_line(memory, now)
     if anticipation_line:
         parts.append(anticipation_line)
 
@@ -1113,8 +989,8 @@ async def _handle_introspect(
         recent_episodes = [
             ep
             for ep in all_episodes
-            if _parse_episode_time(ep.start_time) is not None
-            and _parse_episode_time(ep.start_time) >= cutoff  # type: ignore[operator]
+            if timezone_utils.parse_iso(ep.start_time) is not None
+            and timezone_utils.parse_iso(ep.start_time) >= cutoff  # type: ignore[operator]
         ]
         if recent_episodes:
             episode_lines.append("Recent episodes:")
@@ -1197,17 +1073,6 @@ async def _handle_introspect(
     if bridge_line:
         scaffold = f"{scaffold}\n{bridge_line}"
     return render_with_data(data, scaffold, config.companion_name)
-
-
-def _parse_episode_time(timestamp: str) -> datetime | None:
-    """Parse episode timestamp string to datetime."""
-    try:
-        parsed = datetime.fromisoformat(timestamp)
-    except ValueError, TypeError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone_utils.app_timezone())
-    return parsed
 
 
 async def _handle_consider_them(

@@ -21,8 +21,6 @@ from ego_mcp._server_surface_core import (
     _handle_pause,
     _handle_wake_up,
     _merge_topic_hints,
-    _parse_episode_time,
-    _sanitize_impulse_event,
 )
 from ego_mcp.config import EgoConfig
 from ego_mcp.relationship import RelationshipStore
@@ -57,64 +55,6 @@ def _override_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(core_mod, "_relationship_snapshot", fake_relationship_snapshot)
     monkeypatch.setattr(core_mod, "_derive_desire_modulation", fake_derive)
-
-
-class TestSanitizeImpulseEvent:
-    def test_empty_event_returns_false(self) -> None:
-        result = _sanitize_impulse_event({}, visible_boosts={"a": 0.1})
-        assert result == {"impulse_boost_triggered": False}
-
-    def test_empty_boosts_returns_false(self) -> None:
-        result = _sanitize_impulse_event({"x": 1}, visible_boosts={})
-        assert result == {"impulse_boost_triggered": False}
-
-    def test_visible_boosted_desire_returned(self) -> None:
-        result = _sanitize_impulse_event(
-            {"impulse_boosted_desire": "curiosity", "impulse_boost_triggered": True},
-            visible_boosts={"curiosity": 0.15},
-        )
-        assert result["impulse_boosted_desire"] == "curiosity"
-        assert result["impulse_boost_amount"] == 0.15
-
-    def test_filtered_desires_list(self) -> None:
-        result = _sanitize_impulse_event(
-            {"impulse_boosted_desires": "curiosity,expression"},
-            visible_boosts={"curiosity": 0.1, "expression": 0.2},
-        )
-        assert result.get("impulse_event_count") == 2
-        assert "curiosity" in str(result.get("impulse_boosted_desires", ""))
-
-    def test_invisible_desire_excluded(self) -> None:
-        result = _sanitize_impulse_event(
-            {"impulse_boosted_desires": "hidden_one"},
-            visible_boosts={"curiosity": 0.1},
-        )
-        assert result == {"impulse_boost_triggered": False}
-
-    def test_fallback_to_first_filtered_desire(self) -> None:
-        result = _sanitize_impulse_event(
-            {"impulse_boosted_desires": "curiosity"},
-            visible_boosts={"curiosity": 0.1},
-        )
-        assert result["impulse_boosted_desire"] == "curiosity"
-
-
-class TestParseEpisodeTime:
-    def test_valid_iso_timestamp(self) -> None:
-        result = _parse_episode_time("2026-01-15T10:00:00+00:00")
-        assert result is not None
-        assert result.tzinfo is not None
-
-    def test_naive_timestamp_gets_timezone(self) -> None:
-        result = _parse_episode_time("2026-01-15T10:00:00")
-        assert result is not None
-        assert result.tzinfo is not None
-
-    def test_invalid_returns_none(self) -> None:
-        assert _parse_episode_time("not-a-date") is None
-
-    def test_empty_returns_none(self) -> None:
-        assert _parse_episode_time("") is None
 
 
 class TestMergeTopicHints:

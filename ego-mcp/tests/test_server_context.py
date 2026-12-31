@@ -11,7 +11,6 @@ import pytest
 
 from ego_mcp import timezone_utils
 from ego_mcp._server_context import (
-    _cosine_similarity,
     _derive_desire_modulation,
     _find_related_forgotten_questions,
     _infer_topics_from_memories,
@@ -72,21 +71,6 @@ def config(tmp_path: Path) -> EgoConfig:
         workspace_dir=None,
         timezone="UTC",
     )
-
-
-class TestCosineSimilarity:
-    def test_empty_vectors(self) -> None:
-        assert _cosine_similarity([], []) == 0.0
-
-    def test_mismatched_lengths(self) -> None:
-        assert _cosine_similarity([1.0], [1.0, 2.0]) == 0.0
-
-    def test_zero_vector(self) -> None:
-        assert _cosine_similarity([0.0, 0.0], [1.0, 0.0]) == 0.0
-
-    def test_identical_vectors(self) -> None:
-        result = _cosine_similarity([1.0, 0.0], [1.0, 0.0])
-        assert abs(result - 1.0) < 0.001
 
 
 class TestFindRelatedForgottenQuestions:

@@ -16,7 +16,6 @@ from ego_mcp.config import EgoConfig
 from ego_mcp.consolidation import (
     ConsolidationEngine,
     ConsolidationStats,
-    MergeCandidate,
 )
 from ego_mcp.embedding import EgoEmbeddingFunction, EmbeddingProvider
 from ego_mcp.memory import MemoryStore
@@ -303,41 +302,6 @@ class TestConsolidationEngine:
             stats.merge_candidates[0].memory_a_id,
             stats.merge_candidates[0].memory_b_id,
         } == {near_duplicate.id, ordinary.id}
-
-    def test_to_dict_includes_merge_candidates(self) -> None:
-        stats = ConsolidationStats(
-            replay_events=1,
-            coactivation_updates=2,
-            link_updates=3,
-            refreshed_memories=4,
-            pruned_links=5,
-            emotion_links=6,
-            theme_links=7,
-            cross_category_links=8,
-            notions_created=9,
-            detected_clusters=(("mem_a", "mem_b", "mem_c"),),
-            merge_candidates=(
-                MergeCandidate(
-                    memory_a_id="mem_a",
-                    memory_b_id="mem_b",
-                    distance=0.07,
-                    snippet_a="alpha",
-                    snippet_b="beta",
-                ),
-            ),
-        )
-        payload = stats.to_dict()
-        assert "merge_candidates" in payload
-        merge_candidates = payload["merge_candidates"]
-        assert isinstance(merge_candidates, list)
-        assert merge_candidates[0]["memory_a_id"] == "mem_a"
-        assert merge_candidates[0]["distance"] == pytest.approx(0.07)
-        assert payload["pruned_links"] == 5
-        assert payload["emotion_links"] == 6
-        assert payload["theme_links"] == 7
-        assert payload["cross_category_links"] == 8
-        assert payload["notions_created"] == 9
-        assert payload["detected_clusters"] == [["mem_a", "mem_b", "mem_c"]]
 
     @pytest.mark.asyncio
     async def test_no_similar_memories_yields_empty_merge_candidates(

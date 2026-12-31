@@ -63,22 +63,11 @@ STAGNATION_PRECISION = 3
 # --- helpers ----------------------------------------------------------------
 
 
-def _parse_time(value: Any) -> datetime | None:
-    """Parse an ISO timestamp into an aware datetime, or ``None``."""
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.strip())
-    except ValueError:
-        return None
-    return timezone_utils.localize(parsed)
-
-
 def memory_times(memories: list[Memory]) -> dict[str, datetime]:
     """Map memory id -> parsed timestamp, skipping unparsable ones."""
     times: dict[str, datetime] = {}
     for memory in memories:
-        parsed = _parse_time(memory.timestamp)
+        parsed = timezone_utils.parse_iso(memory.timestamp)
         if parsed is not None and memory.id:
             times[memory.id] = parsed
     return times
@@ -131,7 +120,7 @@ def introspection_sameness(
         if memory.category != Category.INTROSPECTION:
             continue
         vector = None if embeddings is None else embeddings.get(memory.id)
-        parsed = _parse_time(memory.timestamp)
+        parsed = timezone_utils.parse_iso(memory.timestamp)
         if vector is None or parsed is None:
             continue
         ordered.append((parsed, memory.id, vector))
@@ -159,7 +148,7 @@ def theme_repetition(memories_in_window: list[Memory], now: datetime) -> float |
     today = timezone_utils.localize(now).date()
     by_day: dict[date, list[str]] = defaultdict(list)
     for memory in memories_in_window:
-        parsed = _parse_time(memory.timestamp)
+        parsed = timezone_utils.parse_iso(memory.timestamp)
         if parsed is None:
             continue
         day = parsed.date()
@@ -265,7 +254,7 @@ def question_births(question_log: list[dict[str, Any]], window_start: datetime) 
     """Number of questions whose ``created_at`` falls inside the window."""
     births = 0
     for entry in question_log:
-        created = _parse_time(entry.get("created_at"))
+        created = timezone_utils.parse_iso(entry.get("created_at"))
         if created is not None and created >= window_start:
             births += 1
     return births

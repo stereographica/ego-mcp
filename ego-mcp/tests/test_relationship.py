@@ -164,18 +164,6 @@ class TestRelationshipStore:
         assert updated.known_facts == ["likes coffee"]
         assert updated.trust_level == 0.9
 
-    def test_apply_tom_feedback(self, tmp_path: Path) -> None:
-        store = RelationshipStore(tmp_path / "relationships.json")
-        updated = store.apply_tom_feedback(
-            "Master",
-            dominant_tone="curious",
-            preferred_topics=["technical", "planning"],
-            sensitive_topics=["relationship"],
-        )
-        assert updated.preferred_topics[:2] == ["technical", "planning"]
-        assert updated.sensitive_topics == ["relationship"]
-        assert updated.recent_mood_trajectory[-1]["mood"] == "curious"
-
     def test_default_aliases_and_relation_kind(self, tmp_path: Path) -> None:
         store = RelationshipStore(tmp_path / "relationships.json")
         rel = store.get("Master")

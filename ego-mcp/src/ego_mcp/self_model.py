@@ -41,22 +41,9 @@ def _clamp_question_importance(value: Any) -> int:
     return max(1, min(5, importance))
 
 
-def _parse_question_timestamp(timestamp: str) -> datetime | None:
-    """Parse ISO8601 timestamp for question metadata; returns None if invalid."""
-    if not timestamp:
-        return None
-    try:
-        parsed = datetime.fromisoformat(timestamp)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone_utils.app_timezone())
-    return parsed
-
-
 def _age_days_since(timestamp: str, now: datetime | None = None) -> float:
     """Return age in days for a stored question timestamp."""
-    parsed = _parse_question_timestamp(timestamp)
+    parsed = timezone_utils.parse_iso(timestamp)
     if parsed is None:
         return 0.0
     if now is None:

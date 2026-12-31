@@ -31,14 +31,10 @@ def history_words(
         return "still new to each other"
 
     days_known: float | None = None
-    if first_interaction.strip():
-        try:
-            parsed = timezone_utils.localize(datetime.fromisoformat(first_interaction))
-        except ValueError:
-            parsed = None
-        if parsed is not None:
-            localized_now = timezone_utils.localize(now)
-            days_known = max(0.0, (localized_now - parsed).total_seconds() / 86400.0)
+    parsed = timezone_utils.parse_iso(first_interaction)
+    if parsed is not None:
+        localized_now = timezone_utils.localize(now)
+        days_known = max(0.0, (localized_now - parsed).total_seconds() / 86400.0)
 
     if days_known is None:
         return "a growing history"

@@ -25,14 +25,6 @@ def _clamp_importance(importance: int) -> int:
     return max(1, min(5, value))
 
 
-def _parse_target(anticipated_at: str) -> datetime | None:
-    try:
-        target = datetime.fromisoformat(anticipated_at)
-    except TypeError, ValueError:
-        return None
-    return timezone_utils.localize(target)
-
-
 def anticipation_salience(importance: int, days_until: float) -> float:
     clamped = _clamp_importance(importance)
     tau_days = clamped * ANTICIPATION_TAU_DAYS_PER_IMPORTANCE
@@ -41,7 +33,7 @@ def anticipation_salience(importance: int, days_until: float) -> float:
 
 
 def anticipation_band(anticipated_at: str, importance: int, now: datetime) -> str:
-    target = _parse_target(anticipated_at)
+    target = timezone_utils.parse_iso(anticipated_at)
     if target is None:
         return "distant"
     now = timezone_utils.localize(now)
@@ -59,17 +51,13 @@ def anticipation_band(anticipated_at: str, importance: int, now: datetime) -> st
     return "distant"
 
 
-def anticipation_target(anticipated_at: str) -> datetime | None:
-    return _parse_target(anticipated_at)
-
-
 def pick_anticipation(memories: list[Memory], now: datetime, rng: Any) -> Memory | None:
     now = timezone_utils.localize(now)
     imminent: list[tuple[float, datetime, Memory]] = []
     approaching: list[tuple[float, datetime, Memory]] = []
 
     for memory in memories:
-        target = _parse_target(memory.anticipated_at)
+        target = timezone_utils.parse_iso(memory.anticipated_at)
         if target is None or target <= now:
             continue
         days_until = (target - now).total_seconds() / 86400
@@ -94,7 +82,7 @@ def pick_arrived_anticipation(memories: list[Memory], now: datetime) -> Memory |
     now = timezone_utils.localize(now)
     arrived: list[tuple[datetime, Memory]] = []
     for memory in memories:
-        target = _parse_target(memory.anticipated_at)
+        target = timezone_utils.parse_iso(memory.anticipated_at)
         if target is not None and target <= now:
             arrived.append((target, memory))
     if not arrived:
@@ -117,7 +105,7 @@ def format_approaching_anticipation(
     now: datetime,
     truncate: Callable[[str, int], str],
 ) -> str:
-    target = _parse_target(memory.anticipated_at)
+    target = timezone_utils.parse_iso(memory.anticipated_at)
     if target is None:
         raise ValueError("anticipated_at must be a valid datetime")
     now = timezone_utils.localize(now)

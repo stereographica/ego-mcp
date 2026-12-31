@@ -12,7 +12,6 @@ from ego_mcp._server_emotion_formatting import (
     _format_recent_emotion_layer,
     _format_week_emotion_layer,
     _memories_within_days,
-    _parse_iso_datetime,
     _relative_time,
     _secondary_weighted_counts,
     _tail_quote_for_introspection,
@@ -59,29 +58,6 @@ def _make_memory(
         category=Category.DAILY,
         importance=importance,
     )
-
-
-# ---------------------------------------------------------------------------
-# _parse_iso_datetime
-# ---------------------------------------------------------------------------
-
-
-class TestParseIsoDatetime:
-    def test_valid_tz_aware(self) -> None:
-        result = _parse_iso_datetime("2026-04-10T12:00:00+00:00")
-        assert result is not None
-        assert result.tzinfo is not None
-
-    def test_valid_naive_gets_tz(self) -> None:
-        result = _parse_iso_datetime("2026-04-10T12:00:00")
-        assert result is not None
-        assert result.tzinfo is not None
-
-    def test_invalid_returns_none(self) -> None:
-        assert _parse_iso_datetime("not-a-date") is None
-
-    def test_empty_returns_none(self) -> None:
-        assert _parse_iso_datetime("") is None
 
 
 # ---------------------------------------------------------------------------

@@ -6,11 +6,11 @@ import json
 import random
 import sys
 from datetime import datetime, timedelta
-from inspect import isawaitable
 from typing import Any
 
 from ego_mcp import timezone_utils
 from ego_mcp._log_privacy import mark_private_text
+from ego_mcp._server_anticipation import anticipation_surface_line
 from ego_mcp._server_context import (
     _derive_desire_modulation,
     _fading_important_questions,
@@ -18,7 +18,6 @@ from ego_mcp._server_context import (
 )
 from ego_mcp._server_emotion_formatting import (
     _format_recent_emotion_layer,
-    _truncate_for_quote,
 )
 from ego_mcp._server_runtime import (
     get_impulse_manager,
@@ -33,12 +32,6 @@ from ego_mcp.absence import (
     ABSENCE_SOCIAL_THIRST_BOOST,
     absence_band,
     approx_duration_words,
-)
-from ego_mcp.anticipation import (
-    format_approaching_anticipation,
-    format_arrived_anticipation,
-    pick_anticipation,
-    pick_arrived_anticipation,
 )
 from ego_mcp.config import EgoConfig
 from ego_mcp.current_interest import derive_current_interests
@@ -56,7 +49,7 @@ from ego_mcp.relationship_wording import history_words, trust_words
 from ego_mcp.ripening import should_show_ripening_presence
 from ego_mcp.scaffolds import SCAFFOLD_ATTUNE, compose_response, render
 from ego_mcp.self_model import SelfModelStore
-from ego_mcp.types import Memory, Notion
+from ego_mcp.types import Notion
 
 
 def _list_notions_safe() -> list[Notion]:
@@ -69,57 +62,6 @@ def _list_notions_safe() -> list[Notion]:
         for notion in store.list_all()
         if isinstance(notion, Notion) and notion.id
     ]
-
-
-async def _list_anticipations_safe(memory: MemoryStore) -> list[Memory]:
-    method = getattr(memory, "list_anticipations", None)
-    if not callable(method):
-        return []
-    try:
-        result = method()
-        if isawaitable(result):
-            result = await result
-    except Exception:
-        return []
-    return result if isinstance(result, list) else []
-
-
-async def _mark_anticipation_surfaced_safe(
-    memory: MemoryStore,
-    memory_id: str,
-) -> None:
-    method = getattr(memory, "mark_anticipation_surfaced", None)
-    if not callable(method):
-        return
-    try:
-        result = method(memory_id)
-        if isawaitable(result):
-            await result
-    except Exception:
-        return
-
-
-async def _anticipation_surface_line(
-    memory: MemoryStore,
-    now: datetime,
-) -> str:
-    anticipations = await _list_anticipations_safe(memory)
-    if not anticipations:
-        return ""
-
-    arrived = pick_arrived_anticipation(anticipations, now)
-    if arrived is not None:
-        await _mark_anticipation_surfaced_safe(memory, arrived.id)
-        if not arrived.is_private:
-            update_tool_metadata(anticipation_arrived=arrived.id)
-        return format_arrived_anticipation(arrived, _truncate_for_quote)
-
-    approaching = pick_anticipation(anticipations, now, random)
-    if approaching is None:
-        return ""
-    if not approaching.is_private:
-        update_tool_metadata(anticipation_presented=approaching.id)
-    return format_approaching_anticipation(approaching, now, _truncate_for_quote)
 
 
 def _as_number(value: Any) -> float | None:
@@ -310,7 +252,7 @@ async def _handle_attune(
     sections.append(emotional_texture)
     if ripening_presence_shown:
         sections.append("Something is ripening where you're not looking.")
-    anticipation_line = await _anticipation_surface_line(memory, now)
+    anticipation_line = await anticipation_surface_line(memory, now)
     if anticipation_line:
         sections.append(anticipation_line)
     sections.append(f"Desire currents: {desire_text}")
@@ -406,13 +348,8 @@ def _has_older_memory_echo(
     cutoff = now - timedelta(hours=24)
     interest_topics = {item["topic"].lower() for item in interests}
     for mem in memories:
-        try:
-            ts = datetime.fromisoformat(getattr(mem, "timestamp", ""))
-            if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=timezone_utils.app_timezone())
-        except ValueError, TypeError:
-            continue
-        if ts >= cutoff:
+        ts = timezone_utils.parse_iso(getattr(mem, "timestamp", ""))
+        if ts is None or ts >= cutoff:
             continue
         mem_topics: set[str] = set()
         for tag in getattr(mem, "tags", []):

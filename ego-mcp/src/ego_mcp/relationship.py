@@ -7,7 +7,6 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from ego_mcp import timezone_utils
 from ego_mcp._json_files import atomic_write_json, load_json_object
 from ego_mcp.types import RelationshipModel
 
@@ -175,33 +174,6 @@ class RelationshipStore:
         if episode_id not in episode_ids:
             episode_ids.append(episode_id)
         raw["shared_episode_ids"] = episode_ids
-        self._data[person_id] = raw
-        self._save()
-        return self.get(person_id)
-
-    def apply_tom_feedback(
-        self,
-        person_id: str,
-        dominant_tone: str,
-        preferred_topics: list[str],
-        sensitive_topics: list[str],
-    ) -> RelationshipModel:
-        """Update model fields inferred from recent ToM analysis."""
-        raw = self._get_raw(person_id)
-        now = timezone_utils.now().isoformat()
-
-        if dominant_tone and dominant_tone != "unknown tone":
-            trajectory = raw.get("recent_mood_trajectory", [])
-            if not isinstance(trajectory, list):
-                trajectory = []
-            trajectory.append({"timestamp": now, "mood": dominant_tone})
-            raw["recent_mood_trajectory"] = trajectory[-20:]
-
-        if preferred_topics:
-            raw["preferred_topics"] = preferred_topics
-        if sensitive_topics:
-            raw["sensitive_topics"] = sensitive_topics
-
         self._data[person_id] = raw
         self._save()
         return self.get(person_id)

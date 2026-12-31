@@ -30,6 +30,7 @@ from ego_mcp._server_param_validation import (
     format_missing_parameter_message,
 )
 from ego_mcp._server_runtime import (
+    current,
     get_episodes,
     get_notion_store,
     get_workspace_sync,
@@ -119,7 +120,6 @@ REREAD_MIN_DISTINCT_MOODS = 2
 REREAD_MAX_MOOD_WORDS = 4
 # Deliberately process-local and single-slot: suppresses only the immediate
 # repeat of the same memory, and is forgotten on restart.
-_last_reread_presented_id: str | None = None
 
 
 def _set_tool_context(name: str, context: dict[str, object]) -> None:
@@ -645,7 +645,6 @@ def _reread_line(results: list[MemorySearchResult]) -> str | None:
     Records only — the moods are listed, never interpreted, and the memory's
     own text is left exactly as it was written.
     """
-    global _last_reread_presented_id
 
     candidates: list[tuple[int, int, Memory, list[str]]] = []
     for result in results:
@@ -671,12 +670,12 @@ def _reread_line(results: list[MemorySearchResult]) -> str | None:
     # presents nothing has to clear it, otherwise the memory stays suppressed
     # until the process restarts.
     if not candidates:
-        _last_reread_presented_id = None
+        current.last_reread_id = None
         return None
     candidates.sort(key=lambda item: (-item[0], -item[1]))
     distinct, _log_len, mem, moods = candidates[0]
-    if mem.id == _last_reread_presented_id:
-        _last_reread_presented_id = None
+    if mem.id == current.last_reread_id:
+        current.last_reread_id = None
         return None
 
     sequence = _collapse_consecutive(moods)
@@ -685,7 +684,7 @@ def _reread_line(results: list[MemorySearchResult]) -> str | None:
     else:
         phrase = ", then ".join(sequence)
 
-    _last_reread_presented_id = mem.id
+    current.last_reread_id = mem.id
     update_tool_metadata(reread_presented=mem.id, reread_distinct_moods=distinct)
     return f"You've come back to [{mem.id}] before — {phrase}."
 

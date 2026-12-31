@@ -18,7 +18,6 @@ from ego_mcp.desire_catalog import (
 from ego_mcp.desire_satisfaction import (
     SignalEmbeddingCache,
     _compute_fingerprint,
-    _cosine_similarity,
     infer_desire_satisfaction,
 )
 
@@ -48,20 +47,6 @@ def _make_catalog(
             satisfied_ttl_hours=4.0,
         ),
     )
-
-
-class TestCosineSimilarity:
-    def test_identical_vectors(self) -> None:
-        assert _cosine_similarity([1.0, 0.0], [1.0, 0.0]) == pytest.approx(1.0)
-
-    def test_orthogonal_vectors(self) -> None:
-        assert _cosine_similarity([1.0, 0.0], [0.0, 1.0]) == pytest.approx(0.0)
-
-    def test_zero_vector_returns_zero(self) -> None:
-        assert _cosine_similarity([0.0, 0.0], [1.0, 0.0]) == pytest.approx(0.0)
-
-    def test_negative_correlation(self) -> None:
-        assert _cosine_similarity([1.0, 0.0], [-1.0, 0.0]) == pytest.approx(-1.0)
 
 
 class TestInferDesireSatisfaction:

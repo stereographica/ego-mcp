@@ -25,11 +25,8 @@ def _recency_weight(timestamp: str, now: datetime | None = None) -> float:
     """Exponential decay with 12h half-life."""
     if now is None:
         now = timezone_utils.now()
-    try:
-        ts = datetime.fromisoformat(timestamp)
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=timezone_utils.app_timezone())
-    except ValueError, TypeError:
+    ts = timezone_utils.parse_iso(timestamp)
+    if ts is None:
         return 0.0
     age_hours = max(0.0, (now - ts).total_seconds() / 3600)
     return float(0.5 ** (age_hours / _HALF_LIFE_HOURS))

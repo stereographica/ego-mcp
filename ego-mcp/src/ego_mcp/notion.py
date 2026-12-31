@@ -8,7 +8,6 @@ import uuid
 from collections import Counter, deque
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -46,18 +45,6 @@ def _parse_emotion(value: Any) -> Emotion:
         except ValueError:
             return Emotion.NEUTRAL
     return Emotion.NEUTRAL
-
-
-def _parse_iso_datetime(value: str) -> datetime | None:
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone_utils.app_timezone())
-    return parsed
 
 
 def is_placeholder_notion_label(label: str) -> bool:
@@ -464,14 +451,16 @@ def apply_time_decay(
     conviction_half_life_days: float = 90.0,
     prune_threshold: float = 0.15,
 ) -> list[tuple[str, str]]:
-    now = _parse_iso_datetime(_now_iso())
+    now = timezone_utils.parse_iso(_now_iso())
     if now is None:
         return []
 
     outcomes: list[tuple[str, str]] = []
     for notion in store.list_all():
-        created_at = _parse_iso_datetime(notion.created)
-        last_reinforced_at = _parse_iso_datetime(notion.last_reinforced) or created_at
+        created_at = timezone_utils.parse_iso(notion.created)
+        last_reinforced_at = (
+            timezone_utils.parse_iso(notion.last_reinforced) or created_at
+        )
         if created_at is None or last_reinforced_at is None:
             continue
         if (now - created_at).total_seconds() < 86400:
@@ -481,7 +470,7 @@ def apply_time_decay(
             conviction_half_life_days if is_conviction(notion) else half_life_days
         )
         # The stored confidence already reflects decay up to last_decayed.
-        last_decayed_at = _parse_iso_datetime(notion.last_decayed)
+        last_decayed_at = timezone_utils.parse_iso(notion.last_decayed)
         decay_from = max(last_reinforced_at, last_decayed_at or last_reinforced_at)
         elapsed_days = max(0.0, (now - decay_from).total_seconds() / 86400)
         decayed_confidence = notion.confidence * math.pow(

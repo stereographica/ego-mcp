@@ -52,12 +52,9 @@ def _relative_time(timestamp: str, now: datetime | None = None) -> str:
     """Format an ISO8601 timestamp as compact relative time (e.g. 2d ago)."""
     if now is None:
         now = timezone_utils.now()
-    try:
-        dt = datetime.fromisoformat(timestamp)
-    except ValueError:
+    dt = timezone_utils.parse_iso(timestamp)
+    if dt is None:
         return "unknown time"
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone_utils.app_timezone())
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone_utils.app_timezone())
 
@@ -134,17 +131,6 @@ def _recall_scaffold(n_shown: int, total_count: int, filters_used: list[str]) ->
     return "\n".join(parts)
 
 
-def _parse_iso_datetime(timestamp: str) -> datetime | None:
-    """Parse ISO8601 timestamp as timezone-aware datetime."""
-    try:
-        parsed = datetime.fromisoformat(timestamp)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone_utils.app_timezone())
-    return parsed
-
-
 def _memories_within_days(
     memories: list[Memory], days: float, now: datetime | None = None
 ) -> list[Memory]:
@@ -154,7 +140,7 @@ def _memories_within_days(
     window_start = now - timedelta(days=days)
     selected: list[Memory] = []
     for memory in memories:
-        parsed = _parse_iso_datetime(getattr(memory, "timestamp", ""))
+        parsed = timezone_utils.parse_iso(getattr(memory, "timestamp", ""))
         if parsed is None:
             continue
         if parsed >= window_start:

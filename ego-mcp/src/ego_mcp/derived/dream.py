@@ -34,7 +34,6 @@ DREAM_GRAPH_HOPS = 2
 DREAM_SAMPLE_PAIRS = 3000
 DREAM_MAX_ITEMS = 3
 DREAM_PRESENT_PROBABILITY = 0.15
-DREAM_THREADS = ("emotion", "hour", "person", "tag")
 
 #: Number of ``:``-separated fields in a surfaced dream key.
 _DREAM_KEY_FIELDS = 3
@@ -45,24 +44,13 @@ _DREAM_TAG_THREAD_COUNT = 1
 _UNKNOWN_TIME_PHASE = "unknown"
 
 
-def _parse_time(value: Any) -> datetime | None:
-    """Parse an ISO timestamp, returning ``None`` for anything unusable."""
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.strip())
-    except ValueError:
-        return None
-    return timezone_utils.localize(parsed)
-
-
 def _age_days(memory: Memory, now: datetime) -> float:
     """Age of ``memory`` in days, or ``-1.0`` when the timestamp is unusable.
 
     A negative age keeps an untimestamped memory out of the pool: we cannot
     show that it is old enough, and D2 D1.3 admits only memories we can.
     """
-    parsed = _parse_time(memory.timestamp)
+    parsed = timezone_utils.parse_iso(memory.timestamp)
     if parsed is None:
         return -1.0
     elapsed = (timezone_utils.localize(now) - parsed).total_seconds()
@@ -112,7 +100,7 @@ def _person_ids(memory: Memory) -> set[str]:
 def _threads(a: Memory, b: Memory) -> list[str]:
     """The thin threads that run between two memories (D2 D1.4).
 
-    Returns the thread names in :data:`DREAM_THREADS` order; an empty list
+    Returns the thread names in the order emotion, hour, person, tag; an empty list
     means the pair is pure noise and is not dream material.
     """
     threads: list[str] = []

@@ -50,30 +50,6 @@ class ConsolidationStats:
     detected_clusters: tuple[tuple[str, ...], ...] = ()
     merge_candidates: tuple[MergeCandidate, ...] = ()
 
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "replay_events": self.replay_events,
-            "coactivation_updates": self.coactivation_updates,
-            "link_updates": self.link_updates,
-            "refreshed_memories": self.refreshed_memories,
-            "pruned_links": self.pruned_links,
-            "emotion_links": self.emotion_links,
-            "theme_links": self.theme_links,
-            "cross_category_links": self.cross_category_links,
-            "notions_created": self.notions_created,
-            "detected_clusters": [list(cluster) for cluster in self.detected_clusters],
-            "merge_candidates": [
-                {
-                    "memory_a_id": candidate.memory_a_id,
-                    "memory_b_id": candidate.memory_b_id,
-                    "distance": candidate.distance,
-                    "snippet_a": candidate.snippet_a,
-                    "snippet_b": candidate.snippet_b,
-                }
-                for candidate in self.merge_candidates
-            ],
-        }
-
 
 def _detect_link_clusters(
     memories: Sequence["Memory"],
@@ -151,10 +127,6 @@ def _detect_link_clusters(
 
 class ConsolidationEngine:
     """Replay recent memories and create links between co-occurring ones."""
-
-    def __init__(self, embedding_provider: object | None = None) -> None:
-        # Reserved for swapping replay/association strategy by provider.
-        self._embedding_provider = embedding_provider
 
     @staticmethod
     def _collect_replay_targets(
@@ -388,10 +360,5 @@ class ConsolidationEngine:
 
     @staticmethod
     def _is_after(timestamp: str, cutoff: datetime) -> bool:
-        try:
-            ts = datetime.fromisoformat(timestamp)
-            if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=timezone_utils.app_timezone())
-            return ts >= cutoff
-        except ValueError:
-            return False
+        ts = timezone_utils.parse_iso(timestamp)
+        return ts is not None and ts >= cutoff

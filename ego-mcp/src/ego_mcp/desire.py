@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from ego_mcp import timezone_utils
 from ego_mcp._json_files import atomic_write_json, load_json_object
 from ego_mcp.desire_catalog import (
-    DEFAULT_EMERGENT,
     DesireCatalog,
     DesireConfigurationError,
     default_desire_catalog,
@@ -26,17 +25,13 @@ from ego_mcp.emergent_desires import (
 )
 from ego_mcp.types import Emotion, Memory, Notion
 
-DESIRES: dict[str, dict[str, Any]] = default_desire_catalog().legacy_desires()
 IMPLICIT_SATISFACTION_MAP: dict[str, list[tuple[str, float]]] = {}
 for _desire_id, _config in default_desire_catalog().fixed_desires.items():
     for _tool_name, _quality in _config.implicit_satisfaction.items():
         IMPLICIT_SATISFACTION_MAP.setdefault(_tool_name, []).append(
             (_desire_id, _quality)
         )
-REMEMBER_INTROSPECTION_IMPLICIT_SATISFACTION = ("cognitive_coherence", 0.4)
-EMERGENT_EXPIRY_HOURS = float(DEFAULT_EMERGENT["expiry_hours"])
-EMERGENT_SATISFACTION_HOURS = float(DEFAULT_EMERGENT["satisfaction_hours"])
-EMERGENT_SATISFIED_TTL_HOURS = float(DEFAULT_EMERGENT["satisfied_ttl_hours"])
+_EMA_INTERVAL = timedelta(minutes=30)
 EMERGENT_RISING_MAX_RATIO = 0.25
 EMERGENT_SETTLING_MIN_RATIO = 0.60
 CURIOSITY_TONUS_BOOST = 0.05
@@ -76,17 +71,12 @@ def _dominant_recent_emotion(
     now = timezone_utils.now()
     recent: list[Memory] = []
     for mem in memories:
-        if not mem.timestamp:
+        ts = timezone_utils.parse_iso(mem.timestamp)
+        if ts is None:
             continue
-        try:
-            ts = datetime.fromisoformat(mem.timestamp)
-            if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=now.tzinfo)
-            age_hours = (now - ts).total_seconds() / 3600
-            if age_hours <= window_hours:
-                recent.append(mem)
-        except ValueError:
-            continue
+        age_hours = (now - ts).total_seconds() / 3600
+        if age_hours <= window_hours:
+            recent.append(mem)
 
     if len(recent) < min_memories:
         return None
@@ -326,25 +316,13 @@ class DesireEngine:
         for name, state in list(self._state.items()):
             if not state.get("is_emergent", False):
                 continue
-            created_str = str(state.get("created", ""))
-            if not created_str:
+            created = timezone_utils.parse_iso(state.get("created"))
+            if created is None:
                 continue
-            try:
-                created = datetime.fromisoformat(created_str)
-                if created.tzinfo is None:
-                    created = created.replace(tzinfo=timezone_utils.app_timezone())
-            except ValueError:
-                continue
-            last_satisfied = str(state.get("last_satisfied", ""))
-            if last_satisfied:
-                try:
-                    satisfied_at = datetime.fromisoformat(last_satisfied)
-                    if satisfied_at.tzinfo is None:
-                        satisfied_at = satisfied_at.replace(
-                            tzinfo=timezone_utils.app_timezone()
-                        )
-                except ValueError:
-                    satisfied_at = created
+            if state.get("last_satisfied"):
+                satisfied_at = (
+                    timezone_utils.parse_iso(state["last_satisfied"]) or created
+                )
                 age_hours = (now - satisfied_at).total_seconds() / 3600
                 if age_hours < catalog.emergent.satisfied_ttl_hours:
                     continue
@@ -370,15 +348,8 @@ class DesireEngine:
             if str(state.get("last_satisfied", "")):
                 directions[canonical_name] = "settling"
                 continue
-            created_str = str(state.get("created", ""))
-            if not created_str:
-                directions[canonical_name] = "steady"
-                continue
-            try:
-                created = datetime.fromisoformat(created_str)
-                if created.tzinfo is None:
-                    created = created.replace(tzinfo=timezone_utils.app_timezone())
-            except ValueError:
+            created = timezone_utils.parse_iso(state.get("created"))
+            if created is None:
                 directions[canonical_name] = "steady"
                 continue
             age_hours = (now - created).total_seconds() / 3600
@@ -464,21 +435,8 @@ class DesireEngine:
             if desire_state.get("is_emergent", False):
                 continue
             old_ema = float(desire_state.get("ema_level", 0.5))
-            updated_at_str = str(desire_state.get("ema_updated_at", ""))
-            should_update = True
-            if updated_at_str:
-                try:
-                    updated_at = datetime.fromisoformat(updated_at_str)
-                    if updated_at.tzinfo is None:
-                        updated_at = updated_at.replace(
-                            tzinfo=timezone_utils.app_timezone()
-                        )
-                    minutes_since = (now - updated_at).total_seconds() / 60
-                    if minutes_since < 30:
-                        should_update = False
-                except ValueError:
-                    pass
-            if should_update:
+            updated_at = timezone_utils.parse_iso(desire_state.get("ema_updated_at"))
+            if updated_at is None or now - updated_at >= _EMA_INTERVAL:
                 new_ema = 0.3 * level + 0.7 * old_ema
                 desire_state["ema_level"] = new_ema
                 desire_state["ema_updated_at"] = now.isoformat()
@@ -592,20 +550,6 @@ class DesireEngine:
         self._state[canonical_name]["boost"] = min(1.0, current_boost + amount)
         self.save_state()
         return self.compute_levels().get(canonical_name, 0.0)
-
-    def format_summary(self) -> str:
-        """Format desire levels as sorted English summary."""
-        levels = self.compute_levels()
-
-        def tag(level: float) -> str:
-            if level >= 0.7:
-                return "high"
-            if level >= 0.4:
-                return "mid"
-            return "low"
-
-        sorted_desires = sorted(levels.items(), key=lambda x: -x[1])
-        return " ".join(f"{name}[{tag(level)}]" for name, level in sorted_desires)
 
     def save_state(self) -> None:
         """Persist state to JSON file."""

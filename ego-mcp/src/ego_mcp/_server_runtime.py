@@ -34,6 +34,8 @@ class ServerRuntime:
     impulse: ImpulseManager | None = None
     signal_cache: SignalEmbeddingCache | None = None
     workspace_sync: WorkspaceMemorySync | None = None
+    # The rereading recall showed last, so it is not shown twice in a row.
+    last_reread_id: str | None = None
 
 
 current = ServerRuntime()

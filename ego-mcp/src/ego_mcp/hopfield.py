@@ -153,10 +153,6 @@ class ModernHopfieldNetwork:
         return results
 
     @property
-    def is_loaded(self) -> bool:
-        return self._state is not None
-
-    @property
     def n_memories(self) -> int:
         return self._state.n_memories if self._state else 0
 

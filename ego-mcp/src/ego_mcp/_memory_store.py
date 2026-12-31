@@ -5,11 +5,10 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ego_mcp import _memory_queries
+from ego_mcp import _memory_queries, timezone_utils
 from ego_mcp._lexical_index import LexicalIndex
 from ego_mcp._memory_links import bump_pair, link_pair
 from ego_mcp._memory_serialization import links_to_json, memory_to_chromadb
@@ -34,12 +33,13 @@ chromadb = load_chromadb()
 
 def _timestamp_at_least(candidate: str, current: str) -> bool:
     """Whether ``candidate`` is no older than ``current`` (ISO 8601 strings)."""
-    try:
-        return datetime.fromisoformat(candidate) >= datetime.fromisoformat(current)
-    except ValueError:
+    candidate_at = timezone_utils.parse_iso(candidate)
+    current_at = timezone_utils.parse_iso(current)
+    if candidate_at is None or current_at is None:
         # Unparsable timestamps still compare lexicographically well enough to
         # keep the newest write; never raise here, the cache is optional.
         return candidate >= current
+    return candidate_at >= current_at
 
 
 class MemoryStore:
@@ -130,10 +130,6 @@ class MemoryStore:
     def embed(self, texts: list[str]) -> list[list[float]]:
         """Embed texts using the configured embedding function."""
         return self._embedding_fn(texts)
-
-    @property
-    def last_recall_metadata(self) -> dict[str, object]:
-        return dict(self._last_recall_metadata)
 
     def collection_count(self) -> int:
         """Return number of stored memories."""

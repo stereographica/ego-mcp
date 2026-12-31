@@ -16,6 +16,7 @@ from typing import Any, cast
 
 import pytest
 
+import ego_mcp._server_runtime as runtime_mod
 from ego_mcp import _memory_queries
 from ego_mcp._memory_serialization import (
     access_log_from_json,
@@ -306,9 +307,8 @@ async def test_search_does_not_record_an_access() -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_reread_suppression(monkeypatch: pytest.MonkeyPatch) -> None:
-    import ego_mcp._server_surface_memory as mem_mod
 
-    monkeypatch.setattr(mem_mod, "_last_reread_presented_id", None)
+    monkeypatch.setattr(runtime_mod.current, "last_reread_id", None)
 
 
 def _logged(*moods: str) -> list[dict[str, str]]:
@@ -698,7 +698,7 @@ async def test_handler_empty_recall_clears_the_suppression_marker(
     )
 
     assert "No related memories found." in text
-    assert mem_mod._last_reread_presented_id is None
+    assert runtime_mod.current.last_reread_id is None
     assert mem_mod._reread_line([_result(mem)]) is not None
 
 
@@ -827,5 +827,6 @@ async def test_a_memory_with_the_same_timestamp_overwrites_the_cached_emotion(
 def test_unparsable_timestamps_never_raise() -> None:
     from ego_mcp._memory_store import _timestamp_at_least
 
+    assert _timestamp_at_least("2026-09-17", "2026-09-16T00:00:00+09:00") is True
     assert _timestamp_at_least("not a date", "") is True
     assert _timestamp_at_least("", "2026-09-17T00:00:00+09:00") is False

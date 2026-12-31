@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 from ego_mcp.desire import (
-    DESIRES,
     DesireEngine,
     _calculate_sigmoid_level,
     detect_curious_tonus,
@@ -99,7 +98,7 @@ class TestDesireEngine:
 
     def test_compute_levels_returns_all_desires(self, engine: DesireEngine) -> None:
         levels = engine.compute_levels()
-        assert set(levels.keys()) == set(DESIRES.keys())
+        assert set(levels.keys()) == set(default_desire_catalog().fixed_desires)
         for level in levels.values():
             assert 0.0 <= level <= 1.0
 
@@ -141,27 +140,6 @@ class TestDesireEngine:
         with pytest.raises(ValueError, match="Unknown desire"):
             engine.boost("nonexistent_desire", 0.1)
 
-    def test_format_summary_english(self, engine: DesireEngine) -> None:
-        summary = engine.format_summary()
-        assert isinstance(summary, str)
-        assert len(summary) > 0
-        # Should contain [high], [mid], or [low]
-        import re
-
-        assert re.search(r"\[(high|mid|low)\]", summary)
-
-    def test_format_summary_sorted_descending(self, engine: DesireEngine) -> None:
-        summary = engine.format_summary()
-        parts = summary.split()
-        # Extract levels from [high/mid/low]
-        tag_order = {"high": 3, "mid": 2, "low": 1}
-        prev_order = 4
-        for part in parts:
-            tag = part.split("[")[1].rstrip("]")
-            order = tag_order[tag]
-            assert order <= prev_order
-            prev_order = order
-
 
 class TestDesireRebalance:
     """Tests for rebalance values and migration."""
@@ -181,7 +159,8 @@ class TestDesireRebalance:
         ],
     )
     def test_satisfaction_hours_rebalanced(self, name: str, hours: int) -> None:
-        assert DESIRES[name]["satisfaction_hours"] == hours
+        catalog = default_desire_catalog()
+        assert catalog.fixed_desires[name].satisfaction_hours == hours
 
     def test_0002_desire_rebalance_resets_last_satisfied_near_now(
         self, tmp_path: Path
@@ -259,7 +238,7 @@ class TestDesirePersistence:
         state_path.write_text("corrupt json{{{")
         engine = DesireEngine.from_data_dir(tmp_path)
         # Should have reinitialized
-        assert set(engine._state.keys()) == set(DESIRES.keys())
+        assert set(engine._state.keys()) == set(default_desire_catalog().fixed_desires)
 
     def test_load_state_drops_unknown_fixed_desires_and_keeps_emergent(
         self,
@@ -337,10 +316,6 @@ class TestDesirePersistence:
 
 
 class TestDesireCatalog:
-    def test_default_catalog_matches_legacy_defaults(self) -> None:
-        catalog = default_desire_catalog()
-        assert catalog.legacy_desires() == DESIRES
-
     def test_catalog_allows_omitted_builtin_desires(self, tmp_path: Path) -> None:
         path = desire_catalog_settings_path(tmp_path)
         payload = default_desire_catalog().model_dump(mode="json")
@@ -516,10 +491,7 @@ class TestImplicitSatisfaction:
         assert engine._state == before
 
     def test_implicit_quality_is_lower_than_explicit_default(self) -> None:
-        from ego_mcp.desire import (
-            IMPLICIT_SATISFACTION_MAP,
-            REMEMBER_INTROSPECTION_IMPLICIT_SATISFACTION,
-        )
+        from ego_mcp.desire import IMPLICIT_SATISFACTION_MAP
 
         explicit_default_quality = 0.7
         mapped_qualities = [
@@ -527,7 +499,6 @@ class TestImplicitSatisfaction:
             for entries in IMPLICIT_SATISFACTION_MAP.values()
             for _desire, quality in entries
         ]
-        mapped_qualities.append(REMEMBER_INTROSPECTION_IMPLICIT_SATISFACTION[1])
 
         assert mapped_qualities
         assert all(
@@ -734,7 +705,7 @@ class TestEmergentDesires:
         """ema_levels property returns dict of {name: float}."""
         ema = engine.ema_levels
         assert isinstance(ema, dict)
-        for name in DESIRES:
+        for name in default_desire_catalog().fixed_desires:
             assert name in ema
             assert ema[name] == 0.5
 

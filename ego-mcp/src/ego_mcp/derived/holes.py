@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from datetime import datetime
 from typing import Any
 
 from ego_mcp import timezone_utils
@@ -54,20 +53,9 @@ HOLES_KIND_ORDER = (
 # --- helpers ----------------------------------------------------------------
 
 
-def _parse_time(value: Any) -> datetime | None:
-    """Parse an ISO timestamp into an aware datetime, or ``None``."""
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.strip())
-    except ValueError:
-        return None
-    return timezone_utils.localize(parsed)
-
-
 def _epoch(value: str) -> float:
     """Sort key for "newest first": unparsable timestamps sort oldest."""
-    parsed = _parse_time(value)
+    parsed = timezone_utils.parse_iso(value)
     return 0.0 if parsed is None else parsed.timestamp()
 
 

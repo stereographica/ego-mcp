@@ -41,18 +41,8 @@ class RipeningFeedStats:
     deposits: int = 0
 
 
-def _parse_time(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.strip())
-    except ValueError:
-        return None
-    return timezone_utils.localize(parsed)
-
-
 def _age_words_from_timestamp(timestamp: str, now: datetime) -> str:
-    parsed = _parse_time(timestamp)
+    parsed = timezone_utils.parse_iso(timestamp)
     if parsed is None:
         return approx_duration_words(0.0)
     elapsed_days = max(
